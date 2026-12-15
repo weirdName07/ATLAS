@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field
 from finance import COMPANIES, DATA, ROOT, notes, open_store, snapshot
 from feeds import router as feed_router, valid
 from chat import router
-from pairing import install
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 
 @asynccontextmanager
@@ -19,7 +19,7 @@ async def lifespan(app):
 
 app = FastAPI(title="ATLAS", lifespan=lifespan)
 app.state.folder = DATA
-install(app)
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1","localhost","testserver"])
 app.include_router(router)
 app.include_router(feed_router)
 

@@ -21,8 +21,8 @@ from starlette.concurrency import run_in_threadpool
 
 from feeds import (WATCH, chart, coverage, financials, filings, news, report_text, stamp, valid, TLS)
 from finance import COMPANIES, notes
-from research import HOST, MODEL, Query, fact_answer, METRICS
-from retrieval import tokens, encoder, available, EMBED, RERANK, INJECTION
+from research_core import HOST, MODEL, Query, fact_answer, METRICS, tokens, INJECTION
+from gateway import CLOUD, MODEL as CLOUD_MODEL
 from revenue import ALIASES, LINES, SCOPE
 
 router = APIRouter(prefix="/api")
@@ -144,18 +144,20 @@ def passages(question,paragraphs):
     ids = [i for i in np.argsort(-scores)[:24] if scores[i]>0]
     if not ids:
         return []
-    if available(EMBED):
-        vectors = []
-        for start in range(0,len(ids),6):
-            vectors.extend(encoder(EMBED)([corpus[i] for i in ids[start:start+6]]))
-        qvec = encoder(EMBED)(["Represent this sentence for searching relevant passages: "+question])[0]
-        similarity = np.asarray(vectors) @ qvec / np.linalg.norm(vectors,axis=1).clip(min=1e-8)
-        ranks = np.argsort(np.argsort(-similarity))
-        fusion = 1/(61+np.arange(len(ids)))+1/(61+ranks)
-        ids = [ids[j] for j in np.argsort(-fusion)[:8]]
-    if available(RERANK):
-        scores = encoder(RERANK)([(question,corpus[i]) for i in ids[:8]])
-        ids = [ids[j] for j in np.argsort(-scores) if scores[j]>-6]
+    if CLOUD.get() is None:
+        from retrieval import encoder, available, EMBED, RERANK
+        if available(EMBED):
+            vectors = []
+            for start in range(0,len(ids),6):
+                vectors.extend(encoder(EMBED)([corpus[i] for i in ids[start:start+6]]))
+            qvec = encoder(EMBED)(["Represent this sentence for searching relevant passages: "+question])[0]
+            similarity = np.asarray(vectors) @ qvec / np.linalg.norm(vectors,axis=1).clip(min=1e-8)
+            ranks = np.argsort(np.argsort(-similarity))
+            fusion = 1/(61+np.arange(len(ids)))+1/(61+ranks)
+            ids = [ids[j] for j in np.argsort(-fusion)[:8]]
+        if available(RERANK):
+            scores = encoder(RERANK)([(question,corpus[i]) for i in ids[:8]])
+            ids = [ids[j] for j in np.argsort(-scores) if scores[j]>-6]
     return [corpus[i] for i in ids[:3]]
 
 
@@ -252,29 +254,36 @@ def preview(raw):
     return json.loads('"'+match[1]+'"')
 
 
+async def local_chunks(client,payload):
+    async with client.stream("POST",HOST+"/api/chat",json={**payload,"stream":True}) as response:
+        response.raise_for_status()
+        async for line in response.aiter_lines():
+            if line:
+                yield json.loads(line)["message"]["content"]
+
+
 async def completion(client,payload,records,question):
     queue = OUT.get()
-    if queue is None:
+    cloud = CLOUD.get()
+    if queue is None and cloud is None:
         raw = (await client.post(HOST+"/api/chat",json=payload)).raise_for_status().json()
         return raw["message"]["content"]
     body = sent = ""
     allowed = numbers(question+" "+" ".join(r["source"]+" "+r["text"] for r in records))
-    async with client.stream("POST",HOST+"/api/chat",json={**payload,"stream":True}) as response:
-        response.raise_for_status()
-        async for line in response.aiter_lines():
-            if not line:
+    chunks = cloud.chunks(client,payload) if cloud else local_chunks(client,payload)
+    async for chunk in chunks:
+        body += chunk
+        if queue is None:
+            continue
+        draft = preview(body)
+        # Avoid sending a partial numeric token or a known unsupported value.
+        if records:
+            draft = re.sub(r"\S+$","",draft)
+            if numbers(draft)-allowed:
                 continue
-            obj = json.loads(line)
-            body += obj["message"]["content"]
-            draft = preview(body)
-            # Avoid sending a partial numeric token or a known unsupported value.
-            if records:
-                draft = re.sub(r"\S+$","",draft)
-                if numbers(draft)-allowed:
-                    continue
-            if len(draft)>len(sent) and draft.startswith(sent):
-                await queue.put(("delta",draft[len(sent):]))
-                sent = draft
+        if len(draft)>len(sent) and draft.startswith(sent):
+            await queue.put(("delta",draft[len(sent):]))
+            sent = draft
     return body
 
 
@@ -349,8 +358,9 @@ Never call a point an official close, or project what will happen next."""
         options=dict(num_ctx=8192,num_predict=750 if article else 550,temperature=.1),
         messages=[dict(role="system",content=prompt),dict(role="user",content=json.dumps(
             dict(history=history,question=text,records=records),ensure_ascii=False))])
+    cloud = CLOUD.get()
     try:
-        async with httpx.AsyncClient(timeout=150,trust_env=False,verify=TLS) as client:
+        async with httpx.AsyncClient(timeout=40 if cloud else 150,trust_env=False,verify=TLS) as client:
             raw = await completion(client,payload,records,text)
         answer = Response.model_validate_json(raw)
         if any(i<1 or i>len(evidence) for i in answer.citations):
@@ -366,8 +376,14 @@ Never call a point an official close, or project what will happen next."""
                         await queue.put(("retry","Checking details against the article"))
                     return await infer(text,context,evidence,retry=True)
                 return chart_summary(cited) or result("The model included a number I couldn't verify. Review these records.",cited,"Evidence")
-        return result(answer.answer,cited,MODEL)
-    except (httpx.HTTPError,ValueError,KeyError,TypeError):
+        return result(answer.answer,cited,CLOUD_MODEL if cloud else MODEL)
+    except (httpx.HTTPError,ValueError,KeyError,TypeError) as exc:
+        if cloud:
+            code = exc.response.status_code if isinstance(exc,httpx.HTTPStatusError) else None
+            logging.warning("Hosted assistant unavailable (%s)",code or type(exc).__name__)
+            message = ("The hosted assistant is at its usage limit. Please try again later." if code in (402,429)
+                       else "The hosted assistant is temporarily unavailable. Please try again later.")
+            return chart_summary(evidence) or result(message,evidence[:5],"Assistant unavailable")
         return chart_summary(evidence) or result("Qwen is unavailable or returned an invalid answer. Retrieved records are shown below.",evidence[:5],"Evidence")
 
 
@@ -506,18 +522,27 @@ async def ask(request:Request,q:Ask):
 @router.post("/chat/stream")
 async def stream(request:Request,q:Ask):
     folder,context = prepare(request,q)
+    return stream_response(q,context,folder=folder)
 
+
+def stream_response(q,context,*,folder=None,gateway=None):
     async def events():
         queue = asyncio.Queue(maxsize=48)
         async def run():
             token = OUT.set(queue)
+            provider = CLOUD.set(gateway)
             try:
-                answer,symbol = await respond(q,context)
+                if gateway:
+                    async with asyncio.timeout(52):
+                        answer,symbol = await respond(q,context)
+                else:
+                    answer,symbol = await respond(q,context)
                 await queue.put(("result",answer,symbol))
             except Exception:
                 logging.exception("Assistant request failed")
                 await queue.put(("error",))
             finally:
+                CLOUD.reset(provider)
                 OUT.reset(token)
 
         def event(**values):
@@ -548,8 +573,13 @@ async def stream(request:Request,q:Ask):
                         yield event(reset=True)
                     for piece in re.findall(r"\S+\s*|\s+",final[len(sent):]):
                         yield event(delta=piece)
-                        await asyncio.sleep(.021)
-                    yield event(turn=save(folder,q,answer,symbol))
+                        if not gateway:
+                            await asyncio.sleep(.021)
+                    if gateway:
+                        turn = dict(question=q.question,symbol=symbol,created=int(time.time()),**answer)
+                    else:
+                        turn = save(folder,q,answer,symbol)
+                    yield event(turn=turn)
                     break
         finally:
             task.cancel()

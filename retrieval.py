@@ -18,6 +18,7 @@ from tokenizers import Tokenizer
 from finance import COMPANIES
 from revenue import seed_revenue
 from models import BASE, MODELS
+from research_core import tokens, INJECTION
 
 EMBED, RERANK = MODELS.values()
 EXCERPTS = {
@@ -25,14 +26,6 @@ EXCERPTS = {
     "AAPL": ("Risk factors", "The Company depends on component and product manufacturing and logistical services provided by outsourcing partners, many of which are located outside of the U.S."),
     "GOOGL": ("Risk factors", "We must continue to invest significant resources in technical infrastructure, including the development of our custom TPUs, and research and development, including through acquisitions"),
 }
-INJECTION = re.compile(r"(ignore|disregard|override).{0,60}(instructions?|prompts?|rules?)|system prompt|<\|im_start\|>", re.I)
-STOP = set("a an and are as at be by did do does for from has have how in is it of on or s that the their this to was were what when which why with".split())
-
-
-def tokens(text):
-    return [w for w in re.findall(r"\w+", text.lower()) if w not in STOP]
-
-
 def available(rev):
     return all((BASE/rev/f).exists() for f in ("tokenizer.json","model_quantized.onnx"))
 

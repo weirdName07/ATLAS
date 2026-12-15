@@ -1,8 +1,9 @@
 import React,{useState,useEffect} from "react"
 import {Minimize2,Maximize2} from "lucide-react"
-import {request} from "./connection.mjs"
+import {hosted,browserRecord} from "./connection.mjs"
 const api=async(path,opts)=>{
-  const res=await request(path,opts)
+  if(hosted&&/^(notes|chats)(\/|$)/.test(path))return browserRecord(path,opts)
+  const res=await fetch("/api/"+path,opts)
   if(!res.ok)throw Error("Request failed ("+res.status+")")
   return res.json()
 }
