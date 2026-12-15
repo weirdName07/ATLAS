@@ -22,7 +22,7 @@ from starlette.concurrency import run_in_threadpool
 from feeds import (WATCH, chart, coverage, financials, filings, news, report_text, stamp, valid, TLS)
 from finance import COMPANIES, notes
 from research_core import HOST, MODEL, Query, fact_answer, METRICS, tokens, INJECTION
-from gateway import CLOUD, MODEL as CLOUD_MODEL
+from gateway import CLOUD, MODEL as CLOUD_MODEL, GatewayDenied
 from revenue import ALIASES, LINES, SCOPE
 
 router = APIRouter(prefix="/api")
@@ -377,6 +377,12 @@ Never call a point an official close, or project what will happen next."""
                     return await infer(text,context,evidence,retry=True)
                 return chart_summary(cited) or result("The model included a number I couldn't verify. Review these records.",cited,"Evidence")
         return result(answer.answer,cited,CLOUD_MODEL if cloud else MODEL)
+    except GatewayDenied as exc:
+        logging.warning("Hosted assistant unavailable (403) reason=%s model=%s",exc,CLOUD_MODEL)
+        message = "AI Gateway denied access to the model. The ATLAS owner needs to check gateway access."
+        if evidence:
+            message += " You can still read the source excerpts below."
+        return chart_summary(evidence) or result(message,evidence[:5],"AI access denied")
     except (httpx.HTTPError,ValueError,KeyError,TypeError) as exc:
         if cloud:
             code = exc.response.status_code if isinstance(exc,httpx.HTTPStatusError) else None
@@ -409,9 +415,13 @@ async def discuss(q,context):
     if queue:
         await queue.put(("stage","Analyzing article passages" if lines else "Reading publisher preview"))
     answer = await infer(q.question+"\nSelected headline: "+item["title"],related,records)
-    if not lines:
+    if answer["route"] in ("AI access denied","Assistant unavailable"):
+        answer["route"]+=" · "+item["publisher"]
+    elif not lines:
         answer["answer"]="I could only access the publisher’s RSS preview.\n\n"+answer["answer"]
-    answer["route"]=("Article analysis" if lines else "Preview only")+" · "+item["publisher"]
+        answer["route"]="Preview only · "+item["publisher"]
+    else:
+        answer["route"]="Article analysis · "+item["publisher"]
     answer["story"]=story
     return answer
 

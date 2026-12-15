@@ -121,6 +121,28 @@ class DeploymentTests(unittest.TestCase):
         self.assertEqual(c.post("/api/chat/stream",json=body,headers={"Sec-Fetch-Site":"cross-site"}).status_code,403)
         self.assertEqual(c.post("/api/chat/stream",json={"question":"a"*33000}).status_code,413)
 
+    def test_gateway_denial_is_classified_without_logging_provider_content(self):
+        client=httpx.AsyncClient
+        for data,reason in [
+            ({"type":"customer_verification_required"},"customer_verification_required"),
+            ({"message":"Model is outside the free tier."},"free_tier_model"),
+            ({"message":"Blocked by team restrictions"},"team_restriction"),
+            ({"type":"access_denied","message":"Forbidden"},"access_denied"),
+            (None,"access_denied"),
+        ]:
+            def denied(request):
+                if data is None:
+                    return httpx.Response(403,text="private-details")
+                return httpx.Response(403,json={"error":dict(data,internal="private-details")})
+            with self.subTest(reason=reason), self.assertLogs(level="WARNING") as logs, patch(
+                    "chat.httpx.AsyncClient",side_effect=lambda **kw:client(transport=httpx.MockTransport(denied))):
+                res=self.client.post("/api/chat/stream",json={"question":"Explain diversification"},
+                                     headers={"x-vercel-oidc-token":"test-secret"})
+                self.assertEqual(events(res)[-1]["turn"]["route"],"AI access denied")
+            self.assertIn("reason="+reason,str(logs.output))
+            self.assertNotIn("private-details",res.text+str(logs.output))
+            self.assertNotIn("test-secret",res.text+str(logs.output))
+
     def test_direct_financial_lookup_without_gateway(self):
         row=dict(year=2025,revenue=120,source="https://example.org",end="2025-06-30")
         facts={t:dict(name=t,rows=[row],stale=False) for t in ("MSFT","AAPL","GOOGL")}
