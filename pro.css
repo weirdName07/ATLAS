@@ -9,6 +9,10 @@ header nav{display:flex;gap:clamp(4px,.7vw,16px);align-items:center;margin-left:
 header nav button{padding:9px 6px;font-size:12px;color:#aebdd0;font-weight:500}
 nav button[aria-pressed=true],.tabs button[aria-pressed=true],.switch button[aria-pressed=true],.assistantToggle[aria-pressed=true]{color:#ffb96c;background:#32271e}
 .assistantToggle{padding:8px 10px;font-size:12px}
+.pcButton{font-weight:600;font-size:12px}
+.composer .pairAction{display:block;width:100%;margin-bottom:8px;background:#34281e;color:#ffc485;white-space:normal}
+.apiWarning{display:flex;align-items:center;justify-content:center;gap:6px;background:#40291c;color:#ffd1a0;font-size:12px;padding:6px}
+.apiWarning a{text-decoration:underline}
 .tickerBar{display:flex;align-items:center;background:#0b111a;padding:0 8px 0 0}
 .tape{flex:1;min-width:0;background:transparent;border:none;height:64px}
 .tape button{min-width:140px;border-left:1px solid #202938;padding:0 14px}

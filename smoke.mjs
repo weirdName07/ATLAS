@@ -43,3 +43,40 @@ import assert from "node:assert/strict"
   assert.match(portfolio,/312.00 EUR/)
   console.log("Dashboard, citation controls and chart indicator checks passed.")
 }
+{
+  const originalFetch=globalThis.fetch
+  const storage=new Map(),calls=[]
+  globalThis.location=new URL("https://atlas-example.vercel.app/")
+  globalThis.sessionStorage={getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)}
+  globalThis.fetch=async(url,opts={})=>{
+    calls.push({url,opts})
+    return {ok:true,json:async()=>({model:"local"})}
+  }
+  try{
+    const {request,challenge,pair,disconnect}=await import("./connection.mjs")
+    assert.throws(()=>request("chat/stream"),/Connect/)
+    assert.throws(()=>request("chats"),/Connect/)
+    assert.throws(()=>request("notes/MSFT"),/Connect/)
+    assert.equal(calls.length,0)
+    const {token,url}=await challenge()
+    assert.ok(!url.includes(token))
+    assert.equal(new URL(url).origin,"http://127.0.0.1:8765")
+    await pair(token)
+    for(const endpoint of ["chat/stream","notes/MSFT","chats/1","ticks?symbols=AAPL","status"]){
+      await request(endpoint)
+      assert.equal(calls.at(-1).url,"http://127.0.0.1:8765/api/"+endpoint)
+      assert.equal(calls.at(-1).opts.headers.get("Authorization"),"Bearer "+token)
+      assert.equal(calls.at(-1).opts.redirect,"error")
+    }
+    await request("markets")
+    assert.equal(calls.at(-1).url,"/api/markets")
+    assert.equal(calls.at(-1).opts.headers,undefined)
+    await disconnect()
+    assert.throws(()=>request("chats"),/Connect/)
+    console.log("Hosted request routing and private PC connection checks passed.")
+  }finally{
+    globalThis.fetch=originalFetch
+    delete globalThis.location
+    delete globalThis.sessionStorage
+  }
+}

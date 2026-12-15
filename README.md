@@ -8,7 +8,7 @@ On this prepared computer the only runtime steps are starting Ollama with `qwen3
 
 ```powershell
 python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m pip install -r requirements-local.txt
 $env:Path="$PWD\.venv\Scripts;$env:Path"
 npm.exe ci
 npm.exe run build
@@ -17,6 +17,18 @@ python models.py
 ```
 
 Node and npm come from nodejs-wheel. Repeat the build after editing the UI. Restart the API for Python changes. The optional models.py downloads two pinned ONNX BGE checkpoints for filing retrieval. Configure SEC_USER_AGENT with your organization and contact email for SEC requests. Without it the terminal sends a generic ATLAS application identifier. See [SEC access guidance](https://www.sec.gov/search-filings/edgar-search-assistance/accessing-edgar-data).
+
+## Vercel and automatic updates
+
+1. Connect the GitHub repository to Vercel from the repository root. Keep the Vite preset. The checked-in `vercel.json` builds the frontend into `dist` and routes requests under `/api` to the read-only [Python function](https://vercel.com/docs/functions/runtimes/python) in `api/public.py`. Its dependencies are in `requirements.txt`. Do not upload local data, models, or credentials.
+2. To update the same production domain on each push to `qa`, open Project Settings → Environments → Production → Branch Tracking and choose `qa`. With another production branch, use the persistent `qa` preview URL instead. See [Vercel Git deployments](https://vercel.com/docs/git). A commit on GitHub alone does not link a Vercel project. The local Python backend still runs from your checkout and needs a restart after backend updates.
+3. Check `/api/status` on the deployment for JSON with `mode` set to `public` and the Git revision when supplied by Vercel. Check `/api/chart?symbol=MSFT&period=1d` for prices. HTML or a 404 usually indicates a missing function or incorrect project root. Check the deployment's function logs for upstream failures. The public service uses periodic snapshots and can run independently of your PC. Upstream feeds may restrict cloud requests. Set `SEC_USER_AGENT` in Vercel and locally for EDGAR requests.
+
+### Connect a hosted tab to your own PC
+
+Run Ollama and `start.cmd` on the **same computer as the browser**. Open your trusted HTTPS deployment, select **Connect PC**, open the local approval page and check the exact HTTPS origin. Select **Allow this tab**, return to the deployment and select **Finish connecting**. Grant [local network access](https://developer.chrome.com/blog/local-network-access) if prompted. If your browser blocks loopback access, use the local terminal. On other devices the public dashboard remains available.
+
+Only approve code you trust. A paired deployment can read your local chat history and notes, edit notes, run inference and subscribe to ticks. Private requests go from the browser to `127.0.0.1:8765`. The tab stores a random credential in session storage. The local server holds its digest and approved origin in memory for up to 12 hours. Use **My PC → Disconnect this tab** to revoke it or restart ATLAS to revoke all grants. Keep both ATLAS and Ollama bound to loopback. Never put a secret in a Vite variable.
 
 ## Using the screen
 

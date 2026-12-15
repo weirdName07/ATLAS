@@ -1,0 +1,9 @@
+.venv
+data
+dist
+node_modules
+__pycache__
+.env*
+*.log
+*.sqlite*
+*.duckdb*

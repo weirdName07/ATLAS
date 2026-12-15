@@ -4,7 +4,6 @@ from datetime import date
 from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
 
-import duckdb
 
 ROOT = Path(__file__).parent
 DATA = ROOT / "data"
@@ -45,6 +44,7 @@ def normalize(ticker: str, payload: dict):
 
 
 def open_store(folder: Path = DATA):
+    import duckdb
     folder.mkdir(exist_ok=True)
     db = duckdb.connect(str(folder / "facts.duckdb"))
     db.execute("""CREATE TABLE IF NOT EXISTS annual(

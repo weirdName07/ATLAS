@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ATLAS · Pair a tab</title>
+<style>
+body{margin:0;min-height:100vh;display:grid;place-items:center;background:#080d14;color:#ecf2fa;font:15px/1.6 system-ui}
+main{max-width:440px;margin:16px;background:#121d29;padding:28px;border-radius:12px}
+strong{color:#ffb464;letter-spacing:.18em}h1{font-size:22px}
+code{display:block;background:#080d14;border-radius:6px;padding:14px;overflow-wrap:anywhere}p{color:#b5c4d4}
+button{background:#ffb464;color:#131a22;padding:11px 16px;border:0;border-radius:6px;cursor:pointer;font-weight:bold}
+</style></head><body><main>
+<strong>ATLAS / LOCAL</strong><h1>Connect a browser tab</h1>
+<code id="site"></code>
+<p id="message">Only approve a site you control and trust. It will be able to read your chat history, read and edit your notes, and send prompts to Qwen on this PC. The connection expires in 12 hours or when ATLAS restarts. Close this page to decline.</p>
+<button id="approve" disabled>Allow this tab</button>
+</main><script>
+const params=new URLSearchParams(location.hash.slice(1)),origin=params.get("origin"),digest=params.get("digest")
+const approve=document.querySelector("#approve"),message=document.querySelector("#message")
+document.querySelector("#site").textContent=origin||"Start from Connect PC on your deployed ATLAS site."
+if(origin&&origin.startsWith("https://")&&/^[a-f0-9]{64}$/.test(digest))approve.disabled=false
+approve.onclick=async()=>{
+  approve.disabled=true
+  try{
+    const res=await fetch("/api/pair",{method:"POST",headers:{"Content-Type":"application/json","X-Atlas-Pair":"1"},body:JSON.stringify({origin,digest})})
+    if(!res.ok)throw Error()
+    message.textContent="Approved. Return to the ATLAS tab and select Finish connecting."
+    approve.hidden=true
+  }catch{message.textContent="Could not approve this request. Close this tab and start again from ATLAS."}
+}
+</script></body></html>
