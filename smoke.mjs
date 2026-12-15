@@ -5,11 +5,11 @@ import React from "react"
 import {renderToStaticMarkup} from "react-dom/server"
 import assert from "node:assert/strict"
 {
-  const bundle=await build({entryPoints:["src.jsx"],platform:"node",format:"cjs",bundle:true,write:false,
+  const bundle=await build({stdin:{contents:'export * from "./src.jsx"; export {default as Chart} from "./Chart.jsx"; export {rankStory} from "./Workspace.jsx"',resolveDir:process.cwd()},platform:"node",format:"cjs",bundle:true,write:false,
     loader:{".css":"empty"},external:["react","react-dom","lucide-react"]})
   const mod={exports:{}}
   new Function("require","module",bundle.outputFiles[0].text)(createRequire(import.meta.url),mod)
-  const {App,Citations}=mod.exports
+  const {App,Citations,Positions,Chart,rankStory}=mod.exports
   const html=renderToStaticMarkup(React.createElement(App))
   for(const name of ["Global markets","Price chart","Financials","News wire","Research Notes","SEC Filings","Earnings Calls","Analyst Reports","Saved Documents","Candles","Compare","Studies","Draw","3M","5Y","MAX","Watchlists","Portfolio","Collapse assistant","Atlas assistant","History","New"]){
     assert.ok(html.includes(name),name)
@@ -28,5 +28,18 @@ import assert from "node:assert/strict"
   assert.equal(macd(prices).signal[33],7)
   assert.deepEqual(align([[0],[1],[2],[3]],relative([[1,4],[3,5]])),[null,0,0,25])
   assert.deepEqual(clusterEvents([{time:50},{time:1},{time:12}],x=>x).map(g=>g.items.length),[2,1])
+  const stock={symbol:"MSFT",kind:"EQUITY",price:104,currency:"USD",points:[[1,100],[2,105],[3,104]],candles:[[1,98,102,97,100,40],[2,100,107,98,105,80]],annotations:[{time:1,label:"Dividend"}]}
+  const chart=renderToStaticMarkup(React.createElement(Chart,{stock,period:"max",symbol:"MSFT"}))
+  assert.match(chart,/Last bar/)
+  assert.match(chart,/Dividend/)
+  assert.match(chart,/<rect/)
+  assert.doesNotMatch(chart,/NaN|Infinity/)
+  assert.equal(rankStory({title:"Gold jumps"},"GC=F").tag,"GC=F")
+  assert.equal(rankStory({title:"Central bank reviews inflation"},"GC=F").tag,"Macro")
+  globalThis.localStorage={getItem:()=>JSON.stringify({MSFT:"2",SAP:"3"})}
+  const portfolio=renderToStaticMarkup(React.createElement(Positions,{watch:["MSFT","SAP"],prices:{MSFT:stock,SAP:{...stock,currency:"EUR"}}}))
+  delete globalThis.localStorage
+  assert.match(portfolio,/208.00 USD/)
+  assert.match(portfolio,/312.00 EUR/)
   console.log("Dashboard, citation controls and chart indicator checks passed.")
 }
