@@ -97,7 +97,7 @@ def fact_answer(q, data):
     for t in companies:
         rows = {r["year"]:r for r in data[t]["rows"]}
         r = rows.get(year)
-        if not r or r[key] is None:
+        if not r or r.get(key) is None or (key=="growth" and year-1 not in rows):
             return [],[]
         inputs = [r,rows[year-1]] if key=="growth" else [r]
         if q.as_of and any(not a["filed"] or a["filed"]>q.as_of.isoformat() for a in inputs):
@@ -107,7 +107,8 @@ def fact_answer(q, data):
         ids = []
         for a in inputs:
             sources.append(dict(ticker=t,name=f"FY{a['year']} income statement",location=a["end"],
-                url=a["source"],text=f"Revenue USD {a['revenue']:,} · Operating income USD {a['operating']:,} · Net income USD {a['net']:,}"))
+                url=a["source"],text=" · ".join(f"{name} USD {a[field]:,}" for field,name in
+                    [("revenue","Revenue"),("operating","Operating income"),("net","Net income")] if a.get(field) is not None)))
             ids.append(len(sources))
         claims.append(dict(answer=f"{data[t]['name']} FY{year} {label} was {value}.",refs=ids,quote=formula))
     return claims,sources

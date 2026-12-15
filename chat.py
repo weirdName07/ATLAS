@@ -19,7 +19,7 @@ from pydantic import BaseModel, Field
 from rank_bm25 import BM25Plus
 from starlette.concurrency import run_in_threadpool
 
-from feeds import (WATCH, chart, financials, filings, news, report_text, stamp, valid, TLS)
+from feeds import (WATCH, chart, coverage, financials, filings, news, report_text, stamp, valid, TLS)
 from finance import COMPANIES, notes
 from research import HOST, MODEL, Query, fact_answer, METRICS
 from retrieval import tokens, encoder, available, EMBED, RERANK, INJECTION
@@ -32,7 +32,7 @@ COMPUTE = asyncio.Semaphore(1)
 class Ask(BaseModel):
     question: str = Field(min_length=1,max_length=900)
     symbol: str = "MSFT"
-    period: Literal["1d","5d","1mo","6mo","1y"] = "1d"
+    period: Literal["1d","5d","1mo","3mo","6mo","1y","5y","max"] = "1d"
     chat: int | None = None
     edit: int | None = Field(None,ge=0)
     story: str | None = Field(None,pattern=r"^[a-f0-9]{64}$")
@@ -213,10 +213,24 @@ async def market_evidence(symbol,period):
     return record
 
 
-async def headlines(text):
+async def headlines(text,symbol=None):
     data = await news()
     terms = set(tokens(text))
-    rows = sorted(data["items"],key=lambda row:-len(terms.intersection(tokens(row["title"]))))
+    rows = data.get("items",[])
+    if symbol:
+        name = WATCH.get(symbol) or LABELS.get(symbol) or ""
+        words = {symbol.lower(),name.lower(),symbol.split(".")[0].lower()}
+        if symbol.endswith("=F") and name:
+            words.add(name.split()[0].lower())
+        if symbol=="GOOGL":
+            words.add("google")
+        if symbol in {"GC=F","SI=F","^TNX","^IRX","^FVX","^TYX"} or symbol.endswith("=X"):
+            words.update(["inflation","interest rates","central bank","fed","dollar","treasury yields"])
+        if symbol in {"CL=F","BZ=F"}:
+            words.update(["oil","crude","opec"])
+        match = re.compile(r"(?<!\w)(?:"+"|".join(re.escape(w) for w in words if w)+r")(?!\w)",re.I)
+        rows = [row for row in rows if match.search(row["title"])]
+    rows = sorted(rows,key=lambda row:-len(terms.intersection(tokens(row["title"]))))
     return [ref(row["publisher"],row["url"],row["title"]+" · "+stamp(row["time"])) for row in rows[:8]]
 
 
@@ -300,6 +314,9 @@ headlines or prices. Do not invent quotes, news or figures. Avoid trading advice
 dates exactly as written. No numbered lists or inline citation markers. Return plain text
 in answer and integer source IDs in citations, as JSON."""
     article = bool(evidence and evidence[0].get("article"))
+    if evidence and evidence[0].get("analyst"):
+        prompt += """ These are public headlines about analyst actions. Summarize only explicit
+ratings or changes and name the sources. Do not infer consensus or claim to have read a report."""
     if article:
         prompt += """
 The user selected one news article. All records are passages from that same story.
@@ -389,6 +406,8 @@ async def respond(q,context):
     text = q.question.strip()
     previous = context[-1] if context else {}
     chosen = symbols(text)
+    if q.symbol not in chosen and re.search(r"(?<!\w)"+re.escape(q.symbol)+r"(?!\w)",text):
+        chosen.insert(0,q.symbol)
     follow = bool(context and re.search(r"^(and|what about|how about|why|explain|compare that|how did (it|that)|what does (it|that)|what if|then)\b|\b(it|that|those|they|their|its|previous)\b",text,re.I))
     symbol = next(iter(chosen),previous.get("symbol",q.symbol) if follow else q.symbol)
     if follow and re.fullmatch(r"(?:and|what about|how about)\s+(?:in\s+)?(?:fy\s*)?20\d\d[ ?.]*",text,re.I):
@@ -410,6 +429,18 @@ async def respond(q,context):
     years = re.findall(r"\b(?:fy\s*)?(20\d\d)\b",text,re.I)
     year = int(years[-1]) if years else None
     evidence = []
+    if re.search(r"\banalyst\s+(sentiment|ratings?|reports?|actions?)\b",text,re.I):
+        reports = (await coverage(symbol))["reports"].get("items",[])
+        evidence = [dict(ref(r["publisher"],r["url"],r["date"]+" · "+r["title"]),analyst=True) for r in reports[:8]]
+        if not evidence:
+            return result("No public analyst coverage was available for "+symbol+".",route="No coverage"),symbol
+        return await infer(text,context,evidence),symbol
+    drivers = bool(re.search(r"\b(driving|drivers?|catalysts?)\b",text,re.I))
+    macro_risk = re.search(r"\brisks?\b",text,re.I) and (symbol.startswith("^") or "=" in symbol or symbol.endswith("-USD"))
+    if drivers or macro_risk:
+        price = events = True
+        if macro_risk:
+            annual = False
     if annual and not label and any(k in text.lower() for k in METRICS) and (not chosen or set(chosen)<=set(COMPANIES)):
         scope = "" if chosen or re.search("compare|all companies",text,re.I) else symbol
         if not scope or scope in COMPANIES:
@@ -432,7 +463,7 @@ async def respond(q,context):
         if not events and not annual and not re.search(r"why|explain|interpret|infer|compare|trend|what if|meaning|gainers|losers",text,re.I):
             return result("\n".join(p["text"] for p in evidence) or "No quote available for that ticker.",evidence,"Market data"),symbol
     if events and not (price and "chart" in text.lower()):
-        evidence.extend(await headlines(text))
+        evidence.extend(await headlines(text,symbol if drivers or macro_risk or chosen else None))
     if annual or (chosen and not events and not price):
         direct = label and len(years)<=1 and re.search(r"revenues?|sales",text,re.I) and not re.search(r"growth|why|compare|change|quarter|margin",text,re.I)
         for t in (chosen or [symbol])[:3]:
