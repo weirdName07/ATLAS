@@ -10,7 +10,7 @@ import assert from "node:assert/strict"
   new Function("require","module",bundle.outputFiles[0].text)(createRequire(import.meta.url),mod)
   const {App}=mod.exports
   const html=renderToStaticMarkup(React.createElement(App))
-  for(const name of ["Global markets","Price chart","Financials","World news","Notes","SEC filings","Atlas assistant","History","New"]){
+  for(const name of ["Global markets","Price chart","Financials","News wire","Notes","SEC filings","Atlas assistant","History","New"]){
     assert.ok(html.includes(name),name)
   }
   assert.ok(!html.includes('type="file"'))

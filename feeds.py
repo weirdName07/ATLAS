@@ -1,6 +1,7 @@
 """Public read-only feeds. No user-provided URLs or chat text leave the process."""
 import asyncio
 import html
+import hashlib
 import os
 import re
 import time
@@ -16,17 +17,15 @@ from bs4 import BeautifulSoup
 from fastapi import APIRouter, HTTPException
 from starlette.concurrency import run_in_threadpool
 
+from fastapi.responses import StreamingResponse
+from catalog import GROUPS, LABELS, TOPICS
+from ticks import events, merge
 from finance import COMPANIES, normalize, percent
 
 router = APIRouter(prefix="/api")
 UA = "ATLAS Research/1.0 (local financial dashboard)"
-CHANNELS = {
-    "Bloomberg":"https://feeds.bloomberg.com/markets/news.rss",
-    "Economic Times":"https://economictimes.indiatimes.com/rssfeeds/1977021501.cms",
-    "Times of India":"https://timesofindia.indiatimes.com/rssfeeds/296589292.cms",
-    "The Hindu":"https://www.thehindu.com/news/international/feeder/default.rss",
-    "BBC":"https://feeds.bbci.co.uk/news/world/rss.xml",
-}
+CHANNELS = {k:v for sources in TOPICS.values() for k,v in sources.items()}
+TOPIC = {name:topic for topic,sources in TOPICS.items() for name in sources}
 WATCH = {
     "^GSPC":"S&P 500","^IXIC":"Nasdaq","^NSEI":"Nifty 50","^FTSE":"FTSE 100",
     "^N225":"Nikkei 225","^HSI":"Hang Seng","^GDAXI":"DAX",
@@ -86,27 +85,62 @@ async def chart(symbol,period="1d"):
         except httpx.HTTPError:
             response = await get("https://query2.finance.yahoo.com"+path)
         item = response.json()["chart"]["result"][0]
+        daily = period in {"1d","5d"} and not item.get("timestamp")
+        if daily:
+            path = f"/v8/finance/chart/{quote(symbol)}?range=5d&interval=1d"
+            item = (await get("https://query1.finance.yahoo.com"+path)).json()["chart"]["result"][0]
         m = item["meta"]
         closes = item["indicators"]["quote"][0]["close"]
         points = [[t,round(p,5)] for t,p in zip(item["timestamp"],closes) if p is not None]
         if not points:
             raise ValueError("No trading observations")
         price = m["regularMarketPrice"]
+        if daily:
+            points = [p for p in points if p[0]//86400!=m["regularMarketTime"]//86400]
+            points.append([m["regularMarketTime"],price])
         base = m.get("previousClose") or m["chartPreviousClose"] if period=="1d" else points[0][1]
+        if daily and period=="1d":
+            base = points[-2][1] if len(points)>1 else None
         hours = m.get("currentTradingPeriod",{}).get("regular",{})
         opened = hours.get("start",0)<=time.time()<hours.get("end",0)
-        return dict(symbol=symbol,name=WATCH.get(symbol) or m.get("shortName") or symbol,
-                    currency=m.get("currency",""),exchange=m.get("exchangeName"),price=price,
+        return dict(symbol=symbol,daily=daily,name=WATCH.get(symbol) or LABELS.get(symbol) or m.get("shortName") or symbol,
+                    currency="%" if symbol in ("^IRX","^FVX","^TNX","^TYX") else m.get("currency",""),exchange=m.get("exchangeName"),price=price,
                     timestamp=m["regularMarketTime"],session="Regular hours" if opened else "Outside session",
                     change=round((price/base-1)*100,2) if base else None,points=points,
                     url="https://finance.yahoo.com/quote/"+quote(symbol)+"/")
-    return await cached(("price",symbol,period),55 if period=="1d" else 295,load)
+    return merge(await cached(("price",symbol,period),55 if period=="1d" else 295,load),period)
 
 
 @router.get("/markets")
-async def markets():
-    rows = await asyncio.gather(*(chart(s) for s in WATCH))
-    return [dict({"symbol":s,"name":WATCH[s]},**v) for s,v in zip(WATCH,rows)]
+async def markets(group:str="US Markets"):
+    if group not in GROUPS:
+        raise HTTPException(422,"Unknown market")
+    symbols = list(dict.fromkeys(list(WATCH)[:7]+GROUPS[group]))
+    rows = await asyncio.gather(*(chart(s) for s in symbols))
+    return dict(groups=list(GROUPS),selected=GROUPS[group],tape=list(WATCH)[:7],
+                rows=[dict({"symbol":s,"name":WATCH.get(s,LABELS.get(s,s))},**v) for s,v in zip(symbols,rows)])
+
+
+@router.get("/ticks")
+async def ticks(symbols:str):
+    names = set(symbols.split(","))
+    if len(names)>36 or not all(valid(s) for s in names):
+        raise HTTPException(422,"Invalid subscription")
+    return StreamingResponse(events(names),media_type="text/event-stream",headers={"Cache-Control":"no-store"})
+
+
+@router.get("/lookup")
+async def lookup(q:str):
+    term = q.strip()[:64]
+    if len(term)<2:
+        return []
+    async def load():
+        path = "/v1/finance/search?q="+quote(term,safe="")+"&quotesCount=18&newsCount=0"
+        r = await get("https://query1.finance.yahoo.com"+path)
+        return {"matches":[dict(symbol=m["symbol"],name=m.get("shortname") or m.get("longname") or m["symbol"],
+                               exchange=m.get("exchange",""),kind=m.get("quoteType",""))
+                           for m in r.json()["quotes"] if valid(m.get("symbol",""))]}
+    return (await cached(("lookup",term.lower()),900,load)).get("matches",[])
 
 
 @router.get("/chart")
@@ -131,7 +165,11 @@ async def feed(name):
                 ts = int(dt.timestamp())
             except (ValueError,TypeError,AttributeError):
                 continue
-            items.append(dict(title=title[:300],url=link,time=ts,publisher=name))
+            key = hashlib.sha256(link.encode()).hexdigest()
+            description = html.unescape((node.findtext("description") or "")[:8000])
+            summary = " ".join(re.sub(r"<[^>]*>", " ", description).split())[:1200]
+            items.append(dict(id=key,title=title[:300],url=link,time=ts,publisher=name,
+                              topic=TOPIC[name],summary=summary))
         if not items:
             raise ValueError()
         return dict(items=items)
@@ -140,10 +178,13 @@ async def feed(name):
 
 @router.get("/news")
 async def news():
+    from articles import remember
     results = await asyncio.gather(*(feed(n) for n in CHANNELS))
     items = {i["url"]:i for r in results for i in r.get("items",[])}
-    return dict(items=sorted(items.values(),key=lambda i:-i["time"]),
-                feeds={n:{"stale":r["stale"],"fetched":r.get("fetched")} for n,r in zip(CHANNELS,results)})
+    for item in items.values():
+        remember(item)
+    return dict(topics=["Markets","India","Regional","Global","Trivial","Sports","Technology"],items=sorted(items.values(),key=lambda i:-i["time"]),
+                feeds={n:{"topic":TOPIC[n],"stale":r["stale"],"fetched":r.get("fetched")} for n,r in zip(CHANNELS,results)})
 
 
 async def statements(t):

@@ -1,0 +1,56 @@
+/* Instrument surfaces */
+:root{--accent:#feb258;--bg:#111720;--line:#29323c}
+header{background:linear-gradient(180deg,#191f28,#10151c);box-shadow:inset 0 -1px #0008}
+.brand svg{filter:drop-shadow(1px 2px 0 #974d18)}
+.bar{background:linear-gradient(#202936,#19212c);box-shadow:inset 0 1px #ffffff0c,0 2px 3px #0002}
+.box{border-radius:4px;box-shadow:0 3px 6px #0004,inset 0 0 1px #ffffff25}
+.expanded{box-shadow:0 0 0 100vmax #03070bd9}
+.matches{max-height:55vh;overflow:auto}
+.matches button{white-space:normal;text-align:left}
+.matches small{margin-left:auto}
+.find{width:min(40vw,550px)}
+.breadth{margin-left:auto;display:flex;align-items:center;gap:16px;font-size:11px;color:var(--dim)}
+.breadth b{font:13px var(--mono);margin-left:4px}
+.bars{display:flex;gap:4px;align-items:end;height:25px;perspective:400px;transform:rotateX(12deg) rotateY(-12deg);transform-style:preserve-3d}
+.bars i{position:relative;width:6px;background:currentColor;border-radius:0;transition:height .45s;box-shadow:0 3px 3px #0005}
+.bars i:before,.bars i:after{content:"";position:absolute;top:0;left:100%;background:currentColor;width:3px;height:100%;transform:skewY(-38deg);transform-origin:top left;filter:brightness(.58)}
+.bars i:after{left:0;top:-2px;width:100%;height:2px;transform:skewX(-52deg);transform-origin:bottom left;filter:brightness(1.4)}
+.markets select{width:clamp(94px,10vw,160px);max-width:none}
+.markets .bar{gap:4px;padding-inline:8px}
+.stock{padding-inline:9px}
+.stock[aria-pressed=true]{background:linear-gradient(100deg,#392b1f,#191c21)}
+.stock>div{min-width:0}
+.stock b{display:block;overflow:hidden;text-overflow:ellipsis}
+.stock code{font-size:11px}
+.flash{animation:priceFlash .65s ease-out}
+@keyframes priceFlash{from{color:var(--accent);background:#b76f1c4d}to{background:transparent}}
+.pin{position:absolute;pointer-events:none;width:9px;height:9px;z-index:2;transform:translate(-50%,-50%);background:var(--accent);border-radius:50%;box-shadow:0 0 0 4px #ffad4533,0 0 15px #ffaa4577;border:1px solid #241702}
+.pin b{white-space:nowrap;position:absolute;padding:3px 6px;font:11px var(--mono);background:#352716;color:#ffc473;border:1px solid #9e7037;border-radius:4px}
+.sample{position:absolute;border-radius:50%;width:7px;height:7px;transform:translate(-50%,-50%);background:#fff;border:1px solid #18202c;pointer-events:none;z-index:2}
+.pin.left b{right:6px}.pin.right b{left:6px}.pin.above b{bottom:10px}.pin.below b{top:10px}
+.restore,.citation button{color:var(--accent);font-size:12px}
+.restore{position:absolute;right:12px;bottom:4px}
+.price:has(.restore){border-color:#ba874a}
+.orb{display:block;width:152px;max-height:20vh;margin:0 auto 18px;filter:drop-shadow(0 4px 12px #f58d261a)}
+.welcome{text-align:center;margin-top:9%}
+.welcome h3{font-size:18px;font-weight:560;letter-spacing:-.3px}
+.welcome p{font:11px var(--mono)}
+.welcome button{background:linear-gradient(120deg,#19212b,#151c26);box-shadow:inset 0 1px #ffffff08,0 2px 3px #0002;border-radius:4px}
+.welcome button:hover{border-color:#8f6b3d;background:#252322}
+.prompt{display:flex;justify-content:flex-end;align-items:center;gap:8px;margin-bottom:16px}
+.prompt .question{margin:0;overflow-wrap:anywhere;min-width:0}
+.prompt button{color:var(--dim)}
+.citation button{justify-content:start;padding:7px 0;white-space:normal;text-align:left}
+.editing{font-size:11px;color:var(--accent);padding-bottom:6px}
+.article-focus{padding:4px 0 10px;margin-bottom:8px;border-bottom:1px solid var(--line);align-items:flex-start!important}
+.article-focus small{color:var(--accent)}
+.article-focus a,.article-title{font-size:12px;line-height:1.5;margin:4px 0;overflow-wrap:anywhere}
+.article-title{margin-bottom:10px;color:var(--dim)}
+.article-focus a{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.writing:after{content:"";display:inline-block;height:1em;width:5px;margin-left:4px;vertical-align:middle;background:var(--accent);animation:blink 1s steps(2) infinite}
+@keyframes blink{50%{opacity:0}}
+.story>div{flex-wrap:wrap;gap:5px}
+@media(max-width:1280px){.markets .bar>svg{display:none}.markets select{width:112px}.stock .spark{max-width:42px}}
+@media(max-width:960px){.breadth{gap:7px}.bars{display:none}.find{flex:1}}
+@media(max-width:680px){.breadth{display:none}.orb{width:105px}.pin b{font-size:9px}.markets select{width:130px}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
