@@ -1,25 +1,18 @@
-import {createServer} from "vite"
+import {build} from "esbuild"
+import {createRequire} from "node:module"
 import React from "react"
 import {renderToStaticMarkup} from "react-dom/server"
 import assert from "node:assert/strict"
-
-const server = await createServer({server:{middlewareMode:true,hmr:false},optimizeDeps:{noDiscovery:true}})
-try {
-  const {App} = await server.ssrLoadModule("/src.jsx")
-  const {default:Research} = await server.ssrLoadModule("/Research.jsx")
-  const response = await fetch("http://127.0.0.1:8765/api/companies")
-  assert.ok(response.ok)
-  const data = await response.json()
-  const html = renderToStaticMarkup(React.createElement(App,{data,initialNotes:{}}))
-  for (const name of ["Microsoft","Apple","Alphabet","Peer comparison"]) assert.ok(html.includes(name))
-  assert.equal(html.match(/aria-label="[A-Z]+ FY/g)?.length,15)
-  assert.ok(!html.includes("NaN"))
-  const research = renderToStaticMarkup(React.createElement(Research,{data}))
-  for (const control of ["Ask ATLAS","Search passages","Add to library","Sources"]) {
-    assert.ok(research.includes(control))
+{
+  const bundle=await build({entryPoints:["src.jsx"],platform:"node",format:"cjs",bundle:true,write:false,
+    loader:{".css":"empty"},external:["react","react-dom","lucide-react"]})
+  const mod={exports:{}}
+  new Function("require","module",bundle.outputFiles[0].text)(createRequire(import.meta.url),mod)
+  const {App}=mod.exports
+  const html=renderToStaticMarkup(React.createElement(App))
+  for(const name of ["Global markets","Price chart","Financials","World news","Notes","SEC filings","Atlas assistant","History","New"]){
+    assert.ok(html.includes(name),name)
   }
-  console.log("Research workspace rendered its question, search and upload controls.")
-  console.log("Dashboard rendered all three companies and 15 chart points.")
-} finally {
-  await server.close()
+  assert.ok(!html.includes('type="file"'))
+  console.log("All seven panels rendered without upload controls.")
 }

@@ -47,6 +47,6 @@ class FinanceTests(unittest.TestCase):
         app.state.folder = self.folder
         with TestClient(app) as client:
             self.assertEqual(len(client.get("/api/companies").json()), 3)
-            self.assertEqual(client.put("/api/notes/BAD", json={"body":"abc"}).status_code, 404)
+            self.assertEqual(client.put("/api/notes/INVALID!", json={"body":"abc"}).status_code, 404)
             client.put("/api/notes/MSFT", json={"body":"abc"})
             self.assertEqual(client.get("/api/notes").json(), {"MSFT":"abc"})

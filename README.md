@@ -1,10 +1,10 @@
 # ATLAS
 
-Local financial research starter for Microsoft, Apple and Alphabet. Use [the dashboard](http://127.0.0.1:8765/) or [API docs](http://127.0.0.1:8765/docs). Keep the server bound to loopback. There is no authentication.
+Single-user research terminal. Open [ATLAS](http://127.0.0.1:8765/) after launching `./start.cmd`. Keep the server on loopback. It has no login or multi-user isolation.
 
-## Windows
+## Setup on Windows
 
-On this prepared machine, run `./start.cmd` in PowerShell. Stop the process with Ctrl+C. On a fresh checkout, install Python 3.14 and run the following commands in PowerShell first.
+On this prepared computer the only runtime steps are starting Ollama with `qwen3.5:9b` installed and running `./start.cmd`. Stop the server with Ctrl+C. A new checkout needs Python 3.14 and the following PowerShell commands.
 
 ```powershell
 python -m venv .venv
@@ -12,64 +12,35 @@ python -m venv .venv
 $env:Path="$PWD\.venv\Scripts;$env:Path"
 npm.exe ci
 npm.exe run build
-.\.venv\Scripts\python.exe models.py
+python models.py
 .\start.cmd
 ```
 
-Node and npm come from nodejs-wheel inside the virtual environment. Run the build again after editing JSX or CSS. Restart the server for Python or data changes.
+Node and npm come from nodejs-wheel. Repeat the build after editing the UI. Restart the API for Python changes. The optional models.py downloads two pinned ONNX BGE checkpoints for filing retrieval. Configure SEC_USER_AGENT with your organization and contact email for SEC requests. Without it the terminal sends a generic ATLAS application identifier. See [SEC access guidance](https://www.sec.gov/search-filings/edgar-search-assistance/accessing-edgar-data).
 
-## Try it
+## Using the screen
 
-Select Operating margin in Compare and click a point to see the inputs, fiscal year-end and SEC link. Open a company card to view annual figures. Press Ctrl+K to find a company. Notes require an explicit save. CSV exports all metrics for the visible companies and years in dollars and percentage units.
+- Select an index or equity, or use Ctrl+K to enter a Yahoo Finance ticker such as RELIANCE.NS. Select from the chart ranges to change what the assistant sees. Hover for samples. The chart header shows a range change. Watchlist changes are daily. The local time display uses the browser timezone.
+- Quotes and chart closes come from the unofficial Yahoo Finance chart feed. No guaranteed real-time entitlement. Session status follows reported regular hours. Check timestamps before relying on prices. The page requests the watchlist and chart every minute. Longer-range chart responses are cached for about five minutes.
+- The headlines panel checks Bloomberg Markets, Economic Times Markets, Times of India World, The Hindu International and BBC World RSS every two minutes while open. Timers may be throttled in background tabs. The assistant sees headlines and publisher links, not full paywalled articles.
+- Annual financials use SEC Company Facts for Microsoft, Apple and Alphabet from FY2021. Compare metrics or select a company in that panel to see all metrics. Select a value to open the filing. Fiscal year ends can differ. CSV exports all three companies. Operating margin divides operating income by revenue. Growth divides the annual change by prior revenue. Both round half up to two decimals.
+- SEC filings lists recent filings for supported US issuers. When possible the assistant fetches the matching annual filing, quarterly filing or current report directly. It ranks text and tables using BM25 and optionally BGE similarity and reranking. Alphabet category revenue uses the online 10-K table. Non-US tickers may have market coverage without EDGAR coverage.
+- **New** starts a blank chat. The first completed exchange saves it. **History** reopens earlier chats with their answers and supporting records. Up to four previous exchanges inform follow-ups. Use a ticker prefixed by $ for a company outside the watchlist. Try “Interpret the MSFT price chart”, “Compare FY2025 operating margin”, “Google Search revenue FY2025” followed by “and FY2024?”.
+- Notes are separate per symbol. Click Save to persist them. Expand a panel with its upper-right button and press Escape to restore it.
 
-## Data
+## Privacy and limits
 
-The bundled seed.json contains manually transcribed income statements in USD millions. Its six links identify the FY2023 filings used for FY2021–22 and FY2025 filings used for FY2023–25. Apple reports total net sales as its top line. DuckDB stores whole dollars. Comparing the same fiscal year label does not align calendar dates. The snapshot uses comparative figures and is unsuitable for historical as-of analysis.
+Chat text and notes stay local. Market symbols, SEC identifiers and feed requests go to external providers. Inference uses Ollama on 127.0.0.1:11434. There is no general-purpose web crawler. The terminal uses these online feeds, scoped conversation context and the model's general reasoning. Review cited evidence. Numeric format checks do not guarantee accuracy or prove that an interpretation follows from the data.
 
-Operating margin divides operating income by revenue. Revenue growth divides the annual change by prior revenue. Both are percentages rounded half up to two decimals. Missing prior years and zero denominators produce no result.
+The running app has no upload API. It does not query the older uploaded document library. Existing files remain intact. Legacy local snapshot and offline indexing code remain for compatibility and regression tests. The live financials panel uses /api/statements, not /api/companies. The server caches prices and RSS briefly, SEC facts for an hour, submissions for 15 minutes and filing text for a day. Data from failed refreshes is marked cached or unavailable.
 
-## Optional SEC refresh
-
-Stop the server first. Replace the sample identity with your organization and contact address. The refresh sends that identity to data.sec.gov and downloads Company Facts for the three supported issuers.
-
-```powershell
-$env:SEC_USER_AGENT = "Your organization your-contact@example.com"
-.\.venv\Scripts\python.exe sync.py
-.\start.cmd
-```
-
-The importer accepts complete annual USD 10-K groups from FY2021 onward with matching periods and accession numbers. It skips conflicting observations and favors the latest complete filing. It assumes the existing fiscal end months. Inspect the cached JSON for omissions. Refreshes replace annual values, not the bundled seed. Back up data/ before refreshing. The folder includes facts.duckdb, workspace.sqlite and any SQLite sidecars. Do not share this folder if your notes are private.
+Back up data/workspace.sqlite and its SQLite sidecars with the app stopped. Chat history and notes are unencrypted and shared by anyone with access to this server.
 
 ## Checks
 
 ```powershell
 .\.venv\Scripts\python.exe -m unittest -v
-# With ATLAS running, in a second PowerShell window
 .\.venv\Scripts\node.exe smoke.mjs
 ```
 
-The smoke check renders React against the running API. It does not exercise browser layout or interaction.
-
-## Local research
-
-Open **Research**. ATLAS uses the installed `qwen3.5:9b` at `127.0.0.1:11434`. Start Ollama locally if the indicator is offline. The app never pulls models, uses external inference or sends uploads outside this machine. The separate setup command `models.py` downloads pinned quantized ONNX weights and tokenizers from Xenova on Hugging Face once. It can be rerun after an interrupted setup.
-
-1. Try “Why did Microsoft Cloud gross margin decrease?” to query the excerpt from the [Microsoft FY2025 filing](https://www.sec.gov/Archives/edgar/data/789019/000095017025100235/msft-20250630.htm). The other short excerpts come from [Apple](https://www.sec.gov/Archives/edgar/data/320193/000032019325000079/aapl-20250927.htm) and [Alphabet](https://www.sec.gov/Archives/edgar/data/1652044/000165204426000018/goog-20251231.htm). These are partial sources. The financial refresh does not download full filing text.
-2. With no individual documents checked, try “Compare FY2025 operating margin” for a deterministic result. Simple annual revenue, operating income, net income, revenue growth and operating margin requests use the financial engine. Other questions use passages. Complex numerical requests do not run a financial model.
-3. Add a trusted text-based PDF, UTF-8 TXT, Markdown or HTML document, choose the issuer and optionally supply a publication date. Duplicate bytes for the same company select the existing record. Removing and re-adding lets you correct the date. Checking any documents restricts retrieval to them and skips the financial engine. Use the As of control for publication cutoffs. Undated items are excluded. This does not reconstruct earlier revisions of financial data.
-4. Search passages skips generation and reranking. Ask ATLAS uses the reranker and model for passage questions. Source numbers expand local evidence. Stop disconnects the response and cancels an active model request. In-progress CPU indexing can finish in the background.
-
-### Implementation and limits
-
-- The SQLite database `data/research.sqlite` holds original uploads, passages and cached vectors. Protect it like your notes. It is unencrypted. Delete controls remove records from the active library, without secure erasure of backups or database pages.
-- A timed subprocess extracts page and section text with roughly 205 words per window and 30 words of overlap. No OCR, table reconciliation or OS security sandbox is provided. Use trusted files only. Limits are 15 MB, 400 PDF pages and 1,200 chunks per file.
-- On first search the CPU encoder embeds the scoped passages. Embedded Qdrant uses cosine search with BGE-small-en-v1.5. BM25Plus and vector hits are fused by reciprocal rank with k=60. The top ten candidates can be rescored by BGE-reranker-base. Up to five passages go to Qwen. Thresholds are heuristics. Without weights, search falls back to the available stages. Without Ollama, evidence and direct financial lookups remain available.
-- Model claims require a real source ID, a verbatim substring and matching numeric tokens. These checks do not establish logical entailment, units or completeness. Untrusted text is delimited as data and common injection phrases are filtered. Qwen has no tools. Review interpretations before relying on them.
-- API routes under `/api/research` provide status and documents (GET), uploads (POST /documents), removal (DELETE /documents/{key}) and streamed progress and results (POST /ask, SSE). See /docs for the request schema.
-
-Run the live end-to-end test with Ollama online and weights installed. It uses a temporary library.
-
-```powershell
-$env:ATLAS_LIVE="1"
-.\.venv\Scripts\python.exe -m unittest -v
-```
+The React check renders markup without a browser. Set ATLAS_LIVE=1 for the additional legacy local inference regression. Interactive API documentation is at /docs.

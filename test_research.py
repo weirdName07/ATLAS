@@ -8,9 +8,18 @@ from unittest.mock import patch
 import httpx
 from fastapi.testclient import TestClient
 
-from app import app
+from fastapi import FastAPI
+from app import lifespan
+from finance import DATA
+from research import router
+from retrieval import Index
 from research import Output,verify
 from retrieval import parse
+
+# The offline library is covered separately and is not mounted in the terminal.
+app = FastAPI(lifespan=lifespan)
+app.include_router(router)
+app.state.folder = DATA
 
 
 class ResearchTests(unittest.TestCase):
@@ -40,6 +49,8 @@ class ResearchTests(unittest.TestCase):
         self.addCleanup(setattr,app.state,"folder",app.state.folder)
         app.state.folder = Path(folder.name)
         self.client = self.enterContext(TestClient(app))
+        app.state.index = Index(app.state.folder)
+        self.addCleanup(app.state.index.close)
 
     def add(self, body, ticker="MSFT", day="2025-05-01"):
         response = self.client.post("/api/research/documents",data=dict(ticker=ticker,published=day),

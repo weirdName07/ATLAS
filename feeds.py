@@ -4,6 +4,8 @@ import html
 import os
 import re
 import time
+import ssl
+import certifi
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from urllib.parse import quote, urlparse
@@ -39,6 +41,7 @@ CACHE = {}
 LOCKS = {}
 SEC = asyncio.Lock()
 SLOTS = asyncio.Semaphore(6)
+TLS = ssl.create_default_context(cafile=certifi.where())
 
 
 async def cached(key,ttl,load):
@@ -60,7 +63,7 @@ async def cached(key,ttl,load):
 
 async def get(url,sec=False):
     headers = {"User-Agent":os.getenv("SEC_USER_AGENT") or UA} if sec else {"User-Agent":UA}
-    async with httpx.AsyncClient(headers=headers,follow_redirects=True,timeout=18 if sec else 8) as client:
+    async with httpx.AsyncClient(headers=headers,verify=TLS,follow_redirects=True,timeout=18 if sec else 8) as client:
         if sec:
             async with SEC:
                 await asyncio.sleep(.55)
@@ -86,6 +89,8 @@ async def chart(symbol,period="1d"):
         m = item["meta"]
         closes = item["indicators"]["quote"][0]["close"]
         points = [[t,round(p,5)] for t,p in zip(item["timestamp"],closes) if p is not None]
+        if not points:
+            raise ValueError("No trading observations")
         price = m["regularMarketPrice"]
         base = m.get("previousClose") or m["chartPreviousClose"] if period=="1d" else points[0][1]
         hours = m.get("currentTradingPeriod",{}).get("regular",{})
@@ -95,7 +100,7 @@ async def chart(symbol,period="1d"):
                     timestamp=m["regularMarketTime"],session="Regular hours" if opened else "Outside session",
                     change=round((price/base-1)*100,2) if base else None,points=points,
                     url="https://finance.yahoo.com/quote/"+quote(symbol)+"/")
-    return await cached(("price",symbol,period),60 if period=="1d" else 300,load)
+    return await cached(("price",symbol,period),55 if period=="1d" else 295,load)
 
 
 @router.get("/markets")
@@ -130,7 +135,7 @@ async def feed(name):
         if not items:
             raise ValueError()
         return dict(items=items)
-    return await cached(("news",name),119,load)
+    return await cached(("news",name),115,load)
 
 
 @router.get("/news")
