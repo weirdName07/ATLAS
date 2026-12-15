@@ -20,7 +20,8 @@ from starlette.concurrency import run_in_threadpool
 from fastapi.responses import StreamingResponse
 from catalog import GROUPS, LABELS, TOPICS
 from ticks import events, merge
-from finance import COMPANIES, normalize, percent
+from finance import COMPANIES
+from statements import build_statements
 
 router = APIRouter(prefix="/api")
 UA = "ATLAS Research/1.0 (local financial dashboard)"
@@ -35,7 +36,7 @@ WATCH = {
     "7203.T":"Toyota","0700.HK":"Tencent","SAP.DE":"SAP","SHEL.L":"Shell",
     "BHP.AX":"BHP","RY.TO":"Royal Bank of Canada",
 }
-RANGES = {"1d":"5m","5d":"30m","1mo":"1d","6mo":"1d","1y":"1d"}
+RANGES = {"1d":"5m","5d":"30m","1mo":"1d","3mo":"1d","6mo":"1d","1y":"1d","5y":"1wk","max":"1mo"}
 CACHE = {}
 LOCKS = {}
 SEC = asyncio.Lock()
@@ -79,7 +80,7 @@ async def chart(symbol,period="1d"):
     if not valid(symbol) or period not in RANGES:
         raise HTTPException(422,"Use a valid exchange ticker and chart range.")
     async def load():
-        path = f"/v8/finance/chart/{quote(symbol)}?range={period}&interval={RANGES[period]}"
+        path = f"/v8/finance/chart/{quote(symbol)}?range={period}&interval={RANGES[period]}&events=div%2Csplits"
         try:
             response = await get("https://query1.finance.yahoo.com"+path)
         except httpx.HTTPError:
@@ -90,7 +91,19 @@ async def chart(symbol,period="1d"):
             path = f"/v8/finance/chart/{quote(symbol)}?range=5d&interval=1d"
             item = (await get("https://query1.finance.yahoo.com"+path)).json()["chart"]["result"][0]
         m = item["meta"]
-        closes = item["indicators"]["quote"][0]["close"]
+        quote_data = item["indicators"]["quote"][0]
+        closes = quote_data["close"]
+        def field(k,i):
+            series = quote_data.get(k) or []
+            return series[i] if i<len(series) else None
+        candles = [[t,field("open",i),field("high",i),field("low",i),c,field("volume",i)]
+                   for i,(t,c) in enumerate(zip(item["timestamp"],closes)) if c is not None]
+        annotations = []
+        for kind,events_ in item.get("events",{}).items():
+            for e in events_.values():
+                if kind in ("dividends","splits"):
+                    label = "Dividend "+str(e.get("amount")) if kind=="dividends" else "Split "+str(e.get("splitRatio"))
+                    annotations.append(dict(time=e["date"],label=label))
         points = [[t,round(p,5)] for t,p in zip(item["timestamp"],closes) if p is not None]
         if not points:
             raise ValueError("No trading observations")
@@ -102,23 +115,33 @@ async def chart(symbol,period="1d"):
         if daily and period=="1d":
             base = points[-2][1] if len(points)>1 else None
         hours = m.get("currentTradingPeriod",{}).get("regular",{})
-        opened = hours.get("start",0)<=time.time()<hours.get("end",0)
+        now=time.time()
+        pre=m.get("currentTradingPeriod",{}).get("pre",{})
+        session="Closed"
+        if hours.get("start",0)<=now<hours.get("end",0):
+            session="Open"
+        elif pre.get("start",0)<=now<pre.get("end",0):
+            session="Pre-market"
         return dict(symbol=symbol,daily=daily,name=WATCH.get(symbol) or LABELS.get(symbol) or m.get("shortName") or symbol,
                     currency="%" if symbol in ("^IRX","^FVX","^TNX","^TYX") else m.get("currency",""),exchange=m.get("exchangeName"),price=price,
-                    timestamp=m["regularMarketTime"],session="Regular hours" if opened else "Outside session",
+                    timestamp=m["regularMarketTime"],session=session,volume=m.get("regularMarketVolume"),kind=m.get("instrumentType"),
+                    candles=candles,annotations=annotations,
                     change=round((price/base-1)*100,2) if base else None,points=points,
                     url="https://finance.yahoo.com/quote/"+quote(symbol)+"/")
     return merge(await cached(("price",symbol,period),55 if period=="1d" else 295,load),period)
 
 
 @router.get("/markets")
-async def markets(group:str="US Markets"):
+async def markets(group:str="US Markets",watch:str=""):
     if group not in GROUPS:
         raise HTTPException(422,"Unknown market")
-    symbols = list(dict.fromkeys(list(WATCH)[:7]+GROUPS[group]))
+    selected = list(dict.fromkeys(watch.split(","))) if watch else GROUPS[group]
+    if len(selected)>26 or not all(valid(s) for s in selected):
+        raise HTTPException(422,"Invalid watchlist")
+    symbols = list(dict.fromkeys(list(WATCH)[:7]+selected))
     rows = await asyncio.gather(*(chart(s) for s in symbols))
-    return dict(groups=list(GROUPS),selected=GROUPS[group],tape=list(WATCH)[:7],
-                rows=[dict({"symbol":s,"name":WATCH.get(s,LABELS.get(s,s))},**v) for s,v in zip(symbols,rows)])
+    return dict(groups=list(GROUPS),selected=selected,tape=list(WATCH)[:7],
+                rows=[dict({"symbol":s,"name":WATCH.get(s,LABELS.get(s,s))},**{k:x for k,x in v.items() if k not in ("candles","annotations")}) for s,v in zip(symbols,rows)])
 
 
 @router.get("/ticks")
@@ -189,24 +212,25 @@ async def news():
 
 async def statements(t):
     async def load():
-        cik = COMPANIES[t]["cik"]
-        r = await get(f"https://data.sec.gov/api/xbrl/companyfacts/CIK{cik:010d}.json",True)
-        records = sorted(normalize(t,r.json()),key=lambda row:row[1])
-        if not records:
+        cik = await cik_for(t)
+        if not cik:
             raise ValueError()
-        rows = []
-        for _,end,revenue,op,net,url,filed in records:
-            previous = rows[-1]["revenue"] if rows and rows[-1]["year"]==end.year-1 else None
-            rows.append(dict(year=end.year,end=end.isoformat(),revenue=revenue,operating=op,net=net,
-                             margin=percent(op,revenue),growth=percent(revenue-previous,previous) if previous else None,
-                             source=url,filed=filed))
-        return dict(name=COMPANIES[t]["name"],rows=rows)
+        r = await get(f"https://data.sec.gov/api/xbrl/companyfacts/CIK{cik:010d}.json",True)
+        records = await run_in_threadpool(build_statements,r.json(),cik)
+        if not records["rows"]:
+            raise ValueError()
+        if t in COMPANIES:
+            records["name"]=COMPANIES[t]["name"]
+        return records
     return await cached(("facts",t),3600,load)
 
 
 @router.get("/statements")
-async def financials():
-    return dict(zip(COMPANIES,await asyncio.gather(*(statements(t) for t in COMPANIES))))
+async def financials(symbol:str=""):
+    tickers=list(COMPANIES)
+    if symbol and valid(symbol) and symbol not in tickers:
+        tickers.append(symbol)
+    return dict(zip(tickers,await asyncio.gather(*(statements(t) for t in tickers))))
 
 
 async def cik_for(symbol):
@@ -235,7 +259,12 @@ async def filings(symbol):
             doc = recent["primaryDocument"][i]
             if not acc.isdigit() or not re.fullmatch(r"[\w.-]+\.html?",doc):
                 continue
-            items.append(dict(form=form,date=recent["filingDate"][i],end=recent["reportDate"][i],
+            description=recent["primaryDocDescription"][i] or ""
+            codes=recent["items"][i] or ""
+            default={"10-K":"Annual report","10-Q":"Quarterly report","8-K":"Current report",
+                     "6-K":"Foreign issuer update","20-F":"Annual report"}[form]
+            title=description if description and description.upper()!=form else default
+            items.append(dict(form=form,title=title,codes=codes,date=recent["filingDate"][i],end=recent["reportDate"][i],
                               url=f"https://www.sec.gov/Archives/edgar/data/{cik}/{acc}/{doc}"))
         return dict(items=items,name=data["name"])
     return await cached(("filings",symbol),900,load)
@@ -280,3 +309,60 @@ async def report_text(item):
 
 def stamp(ts):
     return datetime.fromtimestamp(ts,timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+
+@router.get("/caps")
+async def caps():
+    async def load(screen):
+        async def read():
+            raw=await get("https://query1.finance.yahoo.com/v1/finance/screener/predefined/saved?scrIds="+screen+"&count=200")
+            return dict(values={r["symbol"]:r["marketCap"] for r in raw.json()["finance"]["result"][0]["quotes"]
+                                if r.get("marketCap") and r.get("currency")=="USD"})
+        return await cached(("caps",screen),1800,read)
+    return {k:v for r in await asyncio.gather(load("most_actives"),load("large_cap_gainers"),load("undervalued_large_caps"))
+            for k,v in r.get("values",{}).items()}
+
+
+@router.get("/story/{key}")
+async def story(key:str):
+    from articles import resolve,read_story
+    item=await resolve(key)
+    if not item:
+        raise HTTPException(404,"Story unavailable")
+    return dict(item=item,paragraphs=await read_story(item))
+
+
+@router.get("/brief")
+async def brief(symbol:str,filing:str):
+    items=(await filings(symbol)).get("items",[])
+    selected=next((x for x in items if x["url"]==filing),None)
+    if not selected:
+        raise HTTPException(404,"Filing unavailable")
+    body=await report_text(selected)
+    text=" ".join(body.get("paragraphs",[]))
+    lines=re.split(r"(?<=[.!?])\s+",text)
+    matches=[line for line in lines if 65<len(line)<490 and re.search(
+        r"\b(?:increased|decreased|declined|announced|entered into|appointed|terminated|approved|repurchased|declared|reported)\b",line,re.I)]
+    return {"highlights":list(dict.fromkeys(matches))[:6]}
+
+
+@router.get("/coverage")
+async def coverage(symbol:str):
+    if not valid(symbol):
+        raise HTTPException(422,"Invalid symbol")
+    async def load(kind):
+        async def read():
+            term=(WATCH.get(symbol) or symbol)+" "+("earnings call transcript" if kind=="calls" else "analyst rating price target")
+            path="https://news.google.com/rss/search?hl=en-US&gl=US&ceid=US:en&q="+quote(term,safe="")
+            raw=(await get(path)).content
+            if len(raw)>3000000 or b"<!ENTITY" in raw:
+                raise ValueError()
+            items=[]
+            for node in ElementTree.fromstring(raw).findall(".//item"):
+                title=node.findtext("title","")
+                link=node.findtext("link","")
+                if not link.startswith("https://") or not re.search("earnings|transcript" if kind=="calls" else "rating|target|analyst|upgrade|downgrade",title,re.I):
+                    continue
+                items.append(dict(title=title,url=link,publisher=node.findtext("source",""),date=node.findtext("pubDate","")[5:16]))
+            return {"items":items[:20]}
+        return await cached(("coverage",symbol,kind),3600,read)
+    return dict(zip(["calls","reports"],await asyncio.gather(load("calls"),load("reports"))))
