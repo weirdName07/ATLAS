@@ -9,8 +9,7 @@ header nav{display:flex;gap:clamp(4px,.7vw,16px);align-items:center;margin-left:
 header nav button{padding:9px 6px;font-size:12px;color:#aebdd0;font-weight:500}
 nav button[aria-pressed=true],.tabs button[aria-pressed=true],.switch button[aria-pressed=true],.assistantToggle[aria-pressed=true]{color:#ffb96c;background:#32271e}
 .assistantToggle{padding:8px 10px;font-size:12px}
-.pcButton{font-weight:600;font-size:12px}
-.composer .pairAction{display:block;width:100%;margin-bottom:8px;background:#34281e;color:#ffc485;white-space:normal}
+.composer .cloudNotice{display:block;font-size:10px;line-height:1.45;margin:0 0 8px;color:var(--dim)}
 .apiWarning{display:flex;align-items:center;justify-content:center;gap:6px;background:#40291c;color:#ffd1a0;font-size:12px;padding:6px}
 .apiWarning a{text-decoration:underline}
 .tickerBar{display:flex;align-items:center;background:#0b111a;padding:0 8px 0 0}

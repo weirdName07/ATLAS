@@ -1,8 +1,10 @@
 # ATLAS
 
-Single-user research terminal. Open [ATLAS](http://127.0.0.1:8765/) after launching `./start.cmd`. Keep the server on loopback. It has no login or multi-user isolation.
+The hosted terminal runs entirely through Vercel. Visitors can open the site and start chatting on a phone or computer without an account, installation or API key. See [Vercel setup](#vercel-and-automatic-updates) for the project owner.
 
-## Setup on Windows
+For the optional single-user local version, open [ATLAS](http://127.0.0.1:8765/) after launching `./start.cmd`. Keep the server on loopback. It has no login or multi-user isolation.
+
+## Local setup on Windows
 
 On this prepared computer the only runtime steps are starting Ollama with `qwen3.5:9b` installed and running `./start.cmd`. Stop the server with Ctrl+C. A new checkout needs Python 3.14 and the following PowerShell commands.
 
@@ -20,15 +22,19 @@ Node and npm come from nodejs-wheel. Repeat the build after editing the UI. Rest
 
 ## Vercel and automatic updates
 
-1. Connect the GitHub repository to Vercel from the repository root. Keep the Vite preset. The checked-in `vercel.json` builds the frontend into `dist` and routes requests under `/api` to the read-only [Python function](https://vercel.com/docs/functions/runtimes/python) in `api/public.py`. Its dependencies are in `requirements.txt`. Do not upload local data, models, or credentials.
+1. Connect the GitHub repository to Vercel from the repository root. Keep the Vite preset. The checked-in `vercel.json` builds the frontend into `dist` and routes requests under `/api` to the stateless [Python function](https://vercel.com/docs/functions/runtimes/python) in `api/public.py`. Its dependencies are in `requirements.txt`. Do not upload local data, models, or credentials.
 2. To update the same production domain on each push to `qa`, open Project Settings → Environments → Production → Branch Tracking and choose `qa`. With another production branch, use the persistent `qa` preview URL instead. See [Vercel Git deployments](https://vercel.com/docs/git). A commit on GitHub alone does not link a Vercel project. The local Python backend still runs from your checkout and needs a restart after backend updates.
-3. Check `/api/status` on the deployment for JSON with `mode` set to `public` and the Git revision when supplied by Vercel. Check `/api/chart?symbol=MSFT&period=1d` for prices. HTML or a 404 usually indicates a missing function or incorrect project root. Check the deployment's function logs for upstream failures. The public service uses periodic snapshots and can run independently of your PC. Upstream feeds may restrict cloud requests. Set `SEC_USER_AGENT` in Vercel and locally for EDGAR requests.
+3. Check `/api/status` on the deployment for JSON with `mode` set to `hosted` and the Git revision when supplied by Vercel. Check `/api/chart?symbol=MSFT&period=1d` for prices. HTML or a 404 usually indicates a missing function or incorrect project root. Check the deployment's function logs for upstream failures. The public service uses periodic snapshots and can run independently of your PC. Upstream feeds may restrict cloud requests. Set `SEC_USER_AGENT` in Vercel and locally for EDGAR requests.
 
-### Connect a hosted tab to your own PC
+### Hosted assistant
 
-Run Ollama and `start.cmd` on the **same computer as the browser**. Open your trusted HTTPS deployment, select **Connect PC**, open the local approval page and check the exact HTTPS origin. Select **Allow this tab**, return to the deployment and select **Finish connecting**. Grant [local network access](https://developer.chrome.com/blog/local-network-access) if prompted. If your browser blocks loopback access, use the local terminal. On other devices the public dashboard remains available.
+The hosted function calls [Qwen 3.5 Flash](https://vercel.com/ai-gateway/models/alibaba/qwen3.5-flash) through Vercel AI Gateway. It uses the deployment's [OIDC identity](https://vercel.com/docs/ai-gateway/authentication) automatically. If that identity is unavailable, the project owner can configure `AI_GATEWAY_API_KEY` as a server-side Vercel environment variable and redeploy. Never use a Vite variable for a secret. The `online` field at `/api/status` indicates a credential is present. Verify inference with a question such as “Explain diversification” after deployment.
 
-Only approve code you trust. A paired deployment can read your local chat history and notes, edit notes, run inference and subscribe to ticks. Private requests go from the browser to `127.0.0.1:8765`. The tab stores a random credential in session storage. The local server holds its digest and approved origin in memory for up to 12 hours. Use **My PC → Disconnect this tab** to revoke it or restart ATLAS to revoke all grants. Keep both ATLAS and Ollama bound to loopback. Never put a secret in a Vite variable.
+[Gateway usage](https://vercel.com/docs/ai-gateway/pricing) counts against the owner's team credits. Public traffic can consume credits. The app limits requests to 12 per minute per IP on each function instance and bounds model output. This does not cap total spending across instances. Monitor usage and set appropriate account limits. Exact quote and statement lookups can still work without inference.
+
+### Visitor privacy
+
+The browser stores history, chart snapshots and notes in IndexedDB on the current site. They are shared by anyone using the same browser profile, do not sync between devices or deployment URLs, and can disappear when browser storage is cleared. Export important notes. The server provides no API to read other visitors' history or notes. A hosted question sends the prompt, selected symbol and period, optional story ID and up to four recent turns to ATLAS. Inference sends the prompt, recent context and relevant source passages to AI Gateway and the model provider. Keep sensitive information out of hosted chats. The hosted version does not access your local workspace.
 
 ## Using the screen
 
@@ -36,8 +42,8 @@ Only approve code you trust. A paired deployment can read your local chat histor
 - Pick a region or asset class from Global markets. The starter lists are in catalog.py. Ctrl+K also queries Yahoo Finance by company or asset name after a short pause. Search text and quote symbols go to Yahoo Finance. Search results are provider-dependent and do not cover all historical listings.
 - Select the star beside an instrument to toggle it in the current watchlist. Open the named list in Global markets to switch lists or create one. Portfolio shows estimated values for stocks, ETFs and crypto in that list, grouped by quote currency. Breadth covers only the current list. Market caps come from a subset of Yahoo USD screeners. Missing values sort last.
 - Candles use provider OHLC bars. The newest quote may appear as a dot until the next bar arrives. Use Studies for volume, moving averages, RSI, MACD and corporate events. Hover over clustered markers to see the events. Draw adds levels, trendlines and labels per ticker and range. Compare overlays up to two tickers as percentage changes from each series’ own first close, aligned using the latest observation at or before each chart time. Trading sessions can differ.
-- Visible instruments use Yahoo Finance WebSocket updates relayed through /api/ticks, batched for display every 100 ms. The browser refreshes snapshots every minute. Longer-range snapshots may be cached for five minutes. The provider may delay or omit updates. No exchange-grade latency guarantee is available. Check quote timestamps. Sparse intraday series may use labeled five-day daily points.
-- News wire checks 24 RSS feeds every two minutes while open. Ranking, breaking labels and tone use headline keywords. Click a headline to read the available article or preview in a drawer. General news questions use headlines. Choose **Discuss in chat** on a story and send the editable question to request that publisher’s public article. The composer keeps that article attached for follow-ups until you detach it or start a new chat. The reader selects up to nine passages, including opening and closing material. It can miss material in long, scripted or restricted pages. If extraction fails, the answer labels the available RSS preview or headline. The article request goes to the publisher, while Qwen runs locally. Cited passages are retained in the conversation.
+- In the local version, visible instruments use Yahoo Finance WebSocket updates relayed through /api/ticks, batched for display every 100 ms. Both versions refresh snapshots every minute. Longer-range snapshots may be cached for five minutes. The provider may delay or omit updates. No exchange-grade latency guarantee is available. Check quote timestamps. Sparse intraday series may use labeled five-day daily points.
+- News wire checks 24 RSS feeds every two minutes while open. Ranking, breaking labels and tone use headline keywords. Click a headline to read the available article or preview in a drawer. General news questions use headlines. Choose **Discuss in chat** on a story and send the editable question to request that publisher’s public article. The composer keeps that article attached for follow-ups until you detach it or start a new chat. The reader selects up to nine passages, including opening and closing material. It can miss material in long, scripted or restricted pages. If extraction fails, the answer labels the available RSS preview or headline. The article request goes to the publisher. Cited passages are retained in the conversation.
 - Assistant replies stream into the panel. Drafts can change during final citation checks. The pencil button revises a prompt in a new conversation with the preceding turns copied. The original thread stays in History. New market citations store the chart snapshot. Select Show findings to mark the high, low and last plotted close. Use Return to current chart to resume live updates.
 - Financials uses annual and quarterly SEC Company Facts for Microsoft, Apple, Alphabet and supported selected US tickers from FY2021. The peer view defaults to the latest shared fiscal period. Fiscal year ends can differ. Select an issuer to view its history or a cell to inspect the formula, observations and filings. CSV exports the visible rows. Quarterly amounts may use differences between cumulative periods. Calculated EBITDA and free cash flow depend on available tags. Missing values appear as a dash.
 - SEC filings lists recent filings for supported US issuers. When possible the assistant fetches the matching annual filing, quarterly filing or current report directly. It ranks text and tables using BM25 and optionally BGE similarity and reranking. Alphabet category revenue uses the online 10-K table. Non-US tickers may have market coverage without EDGAR coverage.
@@ -47,11 +53,11 @@ Only approve code you trust. A paired deployment can read your local chat histor
 
 ## Privacy and limits
 
-Chat text and notes stay local. Market symbols, SEC identifiers and feed requests go to external providers. Inference uses Ollama on 127.0.0.1:11434. There is no general-purpose web crawler. The terminal uses these online feeds, scoped conversation context and the model's general reasoning. Review cited evidence. Numeric format checks do not guarantee accuracy or prove that an interpretation follows from the data.
+In the optional local version, chat text and notes stay on the computer. Market symbols, SEC identifiers and feed requests go to external providers. Local inference uses Ollama on 127.0.0.1:11434. There is no general-purpose web crawler. The terminal uses these online feeds, scoped conversation context and the model's general reasoning. Review cited evidence. Numeric format checks do not guarantee accuracy or prove that an interpretation follows from the data.
 
 The running app has no upload API. It does not query the older uploaded document library. Existing files remain intact. Legacy local snapshot and offline indexing code remain for compatibility and regression tests. The live financials panel uses /api/statements, not /api/companies. The server caches prices and RSS briefly, SEC facts for an hour, submissions for 15 minutes and filing text for a day. Data from failed refreshes is marked cached or unavailable.
 
-Back up data/workspace.sqlite and its SQLite sidecars with the app stopped. Chat history and notes are unencrypted and shared by anyone with access to this server.
+For local installations, back up data/workspace.sqlite and its SQLite sidecars with the app stopped. Chat history and notes are unencrypted and shared by anyone with access to this server.
 
 ## Checks
 
@@ -60,4 +66,4 @@ Back up data/workspace.sqlite and its SQLite sidecars with the app stopped. Chat
 .\.venv\Scripts\node.exe smoke.mjs
 ```
 
-The React check renders markup without a browser. Set ATLAS_LIVE=1 for the additional legacy local inference regression. Interactive API documentation is at /docs.
+The React check renders markup without a browser. Set ATLAS_LIVE=1 for the additional legacy local inference regression. Local API documentation is at /docs. Hosted tests simulate the gateway and exercise the stateless chat route and browser persistence.

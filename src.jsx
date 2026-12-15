@@ -6,16 +6,15 @@ import "@fontsource/ibm-plex-mono/latin-400.css"
 import "./terminal.css"
 import "./desk.css"
 import "./pro.css"
-import Connect from "./Connect.jsx"
-import {hosted,paired,request} from "./connection.mjs"
+import {hosted,hostedQuestion,saveThread} from "./connection.mjs"
 import MarketChart from "./Chart.jsx"
 import {News,Article,Financials,Workspace,useNotes} from "./Workspace.jsx"
 import {api,fmt,priceFmt,date,pct,color,Box,Line,useFeed,useStored,Drawer,compact} from "./common.jsx"
 
-function useTicks(symbols,session){
+function useTicks(symbols){
   const [ticks,set]=useState({}),[state,notify]=useState("connecting")
   useEffect(()=>{
-    if(!symbols||hosted&&!paired())return
+    if(!symbols||hosted)return
     const controller=new AbortController()
     let pending={},timer
     function receive(line){
@@ -25,7 +24,7 @@ function useTicks(symbols,session){
     }
     async function subscribe(){
       try{
-        const res=await request("ticks?symbols="+encodeURIComponent(symbols),{signal:controller.signal})
+        const res=await fetch("/api/ticks?symbols="+encodeURIComponent(symbols),{signal:controller.signal})
         if(!res.ok)throw Error()
         const reader=res.body.pipeThrough(new TextDecoderStream()).getReader()
         let buffer=""
@@ -48,7 +47,7 @@ function useTicks(symbols,session){
       }
     },100)
     return ()=>{controller.abort();clearTimeout(timer);clearInterval(id)}
-  },[symbols,session])
+  },[symbols])
   function apply(row,period="1d"){
     const tick=ticks[row?.symbol]
     if(!tick||!row.points?.length||tick.timestamp<=row.timestamp)return row
@@ -76,10 +75,10 @@ export function Citations({refs,highlight}){
         </div>)}</>
 }
 
-function Conversation({symbol,period,status,draft,write,highlight,story,attach,saveInsight,collapse,stock,connect}){
+function Conversation({symbol,period,status,draft,write,highlight,story,attach,saveInsight,collapse,stock}){
   const [id,open]=useState(null),[log,setLog]=useState([]),[busy,wait]=useState(""),[error,fail]=useState("")
   const [editing,edit]=useState(null),[partial,update]=useState(""),[stage,progress]=useState("")
-  const [dropdown,toggle]=useState(false),history=useFeed(hosted&&!paired()?null:"chats",0,[]),bottom=useRef(),controller=useRef(),input=useRef()
+  const [dropdown,toggle]=useState(false),history=useFeed("chats",0,[]),bottom=useRef(),controller=useRef(),input=useRef()
   useEffect(()=>{const el=bottom.current?.parentElement;if(el)el.scrollTop=el.scrollHeight},[log,busy,partial])
   async function load(i){
     toggle(false);fail("");write("");edit(null);attach(null)
@@ -87,12 +86,14 @@ function Conversation({symbol,period,status,draft,write,highlight,story,attach,s
   }
   async function submit(question){
     if(!question.trim()||busy)return
-    if(hosted&&!paired()){connect();return}
     controller.current=new AbortController()
     wait(question);write("");fail("");toggle(false);update("");progress("Looking up records")
     try{
-      const response=await request("chat/stream",{method:"POST",headers:{"Content-Type":"application/json"},signal:controller.current.signal,
-        body:JSON.stringify({question,chat:id,symbol,period,edit:editing,story:story?.id})})
+      const previous=log.slice(0,editing??log.length)
+      const payload=hosted?hostedQuestion(question,symbol,period,story,previous):{question,chat:id,symbol,period,edit:editing,story:story?.id}
+      const response=await fetch("/api/chat/stream",{method:"POST",headers:{"Content-Type":"application/json"},signal:controller.current.signal,
+        body:JSON.stringify(payload)})
+      if(response.status===429){fail("Please wait a minute before sending another question.");write(question);return}
       if(!response.ok)throw Error()
       const reader=response.body.pipeThrough(new TextDecoderStream()).getReader()
       let buffer="",complete=false
@@ -108,14 +109,20 @@ function Conversation({symbol,period,status,draft,write,highlight,story,attach,s
           if(msg.reset)update("")
           if(msg.delta)update(old=>old+msg.delta)
           if(msg.turn){
-            open(msg.turn.chat)
-            setLog(old=>[...old.slice(0,editing??old.length),msg.turn])
-            edit(null);history.reload();complete=true
+            const revision=editing!==null
+            const chat=hosted?(revision||!id?crypto.randomUUID():id):msg.turn.chat
+            const turns=[...previous,{...msg.turn,chat}]
+            open(chat);setLog(turns);edit(null);complete=true
+            if(hosted){
+              try{await saveThread(chat,turns,revision)}
+              catch{fail("This browser could not save the chat. It remains open until you leave.")}
+            }
+            history.reload()
           }
         }
       }
       if(!complete)throw Error()
-    }catch(e){fail(e.name==="AbortError"?"Stopped.":hosted?"Could not reach ATLAS. Check the PC connection.":"Could not complete the request.");write(question)}
+    }catch(e){fail(e.name==="AbortError"?"Stopped.":"Could not complete the request. Try again shortly.");write(question)}
     finally{wait("");update("")}
   }
   const [full,reveal]=useState({})
@@ -123,7 +130,7 @@ function Conversation({symbol,period,status,draft,write,highlight,story,attach,s
   const subject=stock?.name||symbol
   const suggestions=["Interpret the "+symbol+" price chart","Compare "+symbol+" vs "+(peer===symbol?"^IXIC":peer)+" price performance","What news could be driving "+subject+" ("+symbol+")?",stock?.kind==="EQUITY"?"Summarize analyst sentiment for "+symbol:"Summarize the latest news for "+subject+" ("+symbol+")","Identify potential risks for "+symbol]
   return <Box title="Atlas assistant" area="chat" icon={MessageSquare} tools={<>
-    <button disabled={!!busy} onClick={()=>{if(hosted&&!paired())return connect();history.reload();toggle(!dropdown)}}><History/>History</button>
+    <button disabled={!!busy} onClick={()=>{history.reload();toggle(!dropdown)}}><History/>History</button>
     <button disabled={!!busy} className="accent" onClick={()=>load(null)}><Plus/>New</button><button title="Collapse assistant" onClick={collapse}><PanelRightClose/></button></>}>
     {dropdown&&<div className="history"><div>Saved chats<button onClick={()=>toggle(false)}><X/></button></div>
       {history.data.map(h=><button aria-pressed={id===h.id} key={h.id} onClick={()=>load(h.id)}><span>{h.title}</span></button>)}
@@ -154,11 +161,11 @@ function Conversation({symbol,period,status,draft,write,highlight,story,attach,s
       {error&&<small>{error}</small>}<div ref={bottom}/>
     </div>
     <div className="composer">
-      {hosted&&!status?.model&&<button className="pairAction" onClick={connect}>Connect this PC for private chat</button>}
+      {hosted&&<small className="cloudNotice">Chat uses cloud AI. History and notes are saved in this browser.</small>}
       {editing!==null&&<div className="editing">Edit · saves as a new chat<button disabled={!!busy} onClick={()=>{edit(null);attach(log.at(-1)?.story??null);write("")}}><X/>Cancel</button></div>}
       {story&&<div className="article-focus"><div><small>{story.publisher} · Follow-ups use this story</small><a href={story.url} target="_blank" rel="noreferrer">{story.title}</a></div><button aria-label="Detach story" title="Detach story" onClick={()=>{attach(null);if(draft===articlePrompt)write("")}}><X/></button></div>}
       <textarea ref={input} readOnly={!!busy} aria-label="Ask Atlas" maxLength={900} placeholder="Ask Atlas a question…" value={draft} onChange={e=>write(e.target.value)} onKeyDown={e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();submit(draft)}}}/>
-      <div><span>{symbol} · {period.toUpperCase()}</span><small>{status?.online?"Qwen 3.5":hosted&&!status?.model?"Private":"Offline"}</small>
+      <div><span>{symbol} · {period.toUpperCase()}</span><small>{status?.online?(hosted?"Qwen 3.5 Flash":"Qwen 3.5"):"Offline"}</small>
       {busy?<button aria-label="Stop" onClick={()=>controller.current.abort()}><Square/></button>:<button aria-label="Send" disabled={!draft.trim()} onClick={()=>submit(draft)}><ArrowUp/></button>}</div>
     </div>
   </Box>
@@ -199,21 +206,18 @@ export function App(){
   const [sort,order]=useState("Default"),[filter,filterBy]=useState(""),[term,search]=useState(""),input=useRef()
   const [article,open]=useState(null),[story,attach]=useState(null),[tab,select]=useState("sec"),[saved,keep]=useStored("atlas-docs",{})
   const [hidden,collapse]=useStored("atlas-hidden",false),[breadth,view]=useState(false),[notice,alert]=useState("")
-  const [session,renew]=useState(0),[pairDialog,togglePair]=useState(false)
-  const connect=()=>togglePair(true)
-  const notes=useNotes(session)
+  const notes=useNotes()
   const [portfolio,showPositions]=useState(false)
   const group=["Indices","Equities"].includes(asset)?region:groups[asset]
   const custom=asset==="Watchlists",watch=lists[list]||[]
   const markets=useFeed("markets?group="+encodeURIComponent(group)+(custom&&watch.length?"&watch="+encodeURIComponent(watch.join(",")):""),60000)
   const news=useFeed("news",120000),status=useFeed("status",60000),caps=useFeed("caps",1800000,{})
   const chart=useFeed("chart?symbol="+encodeURIComponent(symbol)+"&period="+period,60000)
-  useEffect(()=>{if(session)status.reload()},[session])
   const lookup=useFeed(term.length>=2?"lookup?q="+encodeURIComponent(term):null,0,[])
   useEffect(()=>{const id=setTimeout(()=>search(query.trim()),320);return ()=>clearTimeout(id)},[query])
   useEffect(()=>{if(notice){const id=setTimeout(()=>alert(""),3000);return ()=>clearTimeout(id)}},[notice])
   const rows=markets.data?.rows||[]
-  const live=useTicks([...new Set([...rows.map(r=>r.symbol),symbol])].join(","),session)
+  const live=useTicks([...new Set([...rows.map(r=>r.symbol),symbol])].join(","))
   const prices=Object.fromEntries(rows.map(r=>[r.symbol,live.apply(r)]))
   const tape=(markets.data?.tape||[]).map(t=>prices[t])
   const visible=live.apply(chart.data,period)
@@ -248,7 +252,6 @@ export function App(){
     alert((exists?"Removed from ":"Saved to ")+symbol+" documents")
   }
   function saveInsight(turn){
-    if(hosted&&!paired()){connect();return}
     if(!notes.ready){alert("Notes are still loading");return}
     const t=turn.symbol||symbol,body=(notes.draft[t]||"")+"\n\n### "+turn.question+"\n\n"+turn.answer+"\n\n"+turn.refs.map(r=>"["+r.name+"]("+r.url+")").join(" · ")+"\n#atlas"
     if(body.length>20000){alert("This note would exceed 20,000 characters");return}
@@ -279,7 +282,6 @@ export function App(){
         if(n==="Portfolio")showPositions(true)
         changeAsset(n==="Portfolio"?"Watchlists":n==="Markets"?"Indices":n)
       }}>{n}</button>)}</nav>
-      {hosted&&<button className="accent pcButton" onClick={connect}>{!paired()?"Connect PC":status.error?"Reconnect PC":"My PC"}</button>}
       <button className="assistantToggle" aria-pressed={!hidden} onClick={()=>collapse(!hidden)}><PanelRightOpen/>Assistant</button>
     </header>
     {hosted&&markets.error&&<div className="apiWarning" role="alert">Market API unavailable. Check the Vercel function at <a href="/api/status" target="_blank" rel="noreferrer">/api/status</a>.</div>}
@@ -312,9 +314,8 @@ export function App(){
       <News feed={news} ask={ask} symbol={symbol} name={stock?.name} open={open}/>
       <Financials symbol={symbol}/>
       <Workspace key={symbol} {...{symbol,tab,select,notes,saved:saved[symbol]||[],save,open}}/>
-      <Conversation key={session} {...{symbol,period,draft,write,connect,status:status.error?null:status.data,highlight,story,attach,stock,saveInsight,collapse:()=>collapse(true)}}/>
+      <Conversation {...{symbol,period,draft,write,status:status.error?null:status.data,highlight,story,attach,stock,saveInsight,collapse:()=>collapse(true)}}/>
     </main>
-    {pairDialog&&<Connect close={()=>togglePair(false)} onChange={enabled=>{renew(v=>v+1);if(!enabled){write("");attach(null)}}}/>}
     {article&&<Article item={article} ask={ask} save={save} close={()=>open(null)}/>}
     {portfolio&&<Positions {...{watch,prices,list}} close={()=>showPositions(false)}/>}
     {breadth&&<Drawer title="Market breadth" close={()=>view(false)}><h3>{custom?list:asset} · 1D</h3><p>Instruments in this list only. Select a row to inspect the chart.</p>

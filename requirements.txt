@@ -4,3 +4,4 @@ beautifulsoup4>=4.13,<5
 certifi
 websockets>=15,<17
 protobuf>=5,<8
+rank-bm25==0.2.2

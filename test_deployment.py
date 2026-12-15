@@ -1,66 +1,94 @@
-import hashlib
-import tempfile
+import json
+import os
 import unittest
-from pathlib import Path
-from unittest.mock import AsyncMock, patch
+from unittest.mock import patch
 
+import httpx
 from fastapi.testclient import TestClient
 
-from api.public import app as public
-from app import app
-from chat import result
+from api.public import app, bursts
+from gateway import MODEL, URL
+
+
+def events(response):
+    return [json.loads(line[6:]) for line in response.text.splitlines() if line.startswith("data: ")]
 
 
 class DeploymentTests(unittest.TestCase):
-    def test_cloud_read_only(self):
-        with TestClient(public) as c:
-            self.assertEqual(c.get("/api/status").json()["mode"],"public")
-            self.assertEqual(c.get("/api/public?endpoint=status").json()["mode"],"public")
-            with patch("feeds.chart",AsyncMock(return_value={"price":123})):
-                self.assertEqual(c.get("/api/public?endpoint=chart&symbol=MSFT").json()["price"],123)
-            for name in ("chats","notes","pair","chat/stream","ticks","companies"):
-                self.assertEqual(c.get("/api/"+name).status_code,404)
-                self.assertEqual(c.get("/api/public",params={"endpoint":name}).status_code,404)
-            self.assertEqual(c.post("/api/chat/stream",json={}).status_code,404)
-            self.assertEqual(c.put("/api/notes/MSFT",json={}).status_code,404)
-
     def setUp(self):
-        self.origin="https://atlas-example.vercel.app"
-        self.token="a"*64
-        self.grant={"origin":self.origin,"digest":hashlib.sha256(self.token.encode()).hexdigest()}
-        self.headers={"Origin":self.origin,"Authorization":"Bearer "+self.token}
-        self.local={"Origin":"http://127.0.0.1:8765","X-Atlas-Pair":"1"}
+        bursts.clear()
+        self.enterContext(patch.dict(os.environ,{"VERCEL":"1","AI_GATEWAY_API_KEY":"","VERCEL_OIDC_TOKEN":""}))
+        self.client=self.enterContext(TestClient(app))
 
-    def local_client(self):
-        folder = self.enterContext(tempfile.TemporaryDirectory())
-        self.addCleanup(setattr,app.state,"folder",app.state.folder)
-        app.state.folder=Path(folder)
-        return self.enterContext(TestClient(app,base_url=self.local["Origin"]))
+    def test_cloud_has_no_workspace_endpoints(self):
+        c=self.client
+        self.assertEqual(c.get("/api/status").json()["mode"],"hosted")
+        self.assertFalse(c.get("/api/public?endpoint=status").json()["online"])
+        for name in ("chats","notes","pair","ticks","companies"):
+            self.assertEqual(c.get("/api/"+name).status_code,404)
+            self.assertEqual(c.get("/api/public",params={"endpoint":name}).status_code,404)
+        self.assertEqual(c.put("/api/notes/MSFT",json={}).status_code,404)
+        with patch("feeds.chart",return_value={"price":123}):
+            data=c.get("/api/public?endpoint=chart&symbol=MSFT")
+            self.assertEqual(data.json()["price"],123)
+            self.assertIn("public",data.headers["vercel-cdn-cache-control"])
 
-    def test_only_local_site_can_approve(self):
-        client=self.local_client()
-        self.assertEqual(client.get("/api/notes",headers=self.headers).status_code,403)
-        self.assertEqual(client.get("/api/notes",headers={"Host":"outside.example"}).status_code,400)
-        self.assertEqual(client.post("/api/pair",headers=self.headers,json=self.grant).status_code,403)
-        self.assertEqual(client.post("/api/pair",headers={"Origin":self.local["Origin"]},json=self.grant).status_code,403)
-        for origin in ("null","https://*.vercel.app","http://foo.com","https://good.example/path"):
-            self.assertEqual(client.post("/api/pair",headers=self.local,json={**self.grant,"origin":origin}).status_code,400)
-        self.assertEqual(client.get("/connect").headers["x-frame-options"],"DENY")
+    @patch("chat.local_chunks",side_effect=AssertionError("Unexpected local model access"))
+    @patch("chat.save",side_effect=AssertionError("Unexpected server persistence"))
+    def test_hosted_stream_and_context_isolation(self,save,local):
+        calls=[]
+        def gateway(request):
+            self.assertEqual(str(request.url),URL)
+            body=json.loads(request.content)
+            self.assertEqual(body["model"],MODEL)
+            self.assertTrue(body["stream"])
+            calls.append((request.headers["authorization"],json.loads(body["messages"][1]["content"])))
+            text=""
+            for fragment in ['{"answer":"First ', 'reply.","citations":[]}']:
+                text+="data: "+json.dumps({"choices":[{"delta":{"content":fragment}}]})+"\n\n"
+            return httpx.Response(200,text=text+"data: [DONE]\n\n")
+        client=httpx.AsyncClient
+        past=[{"question":"Earlier","answer":"Private","symbol":"MSFT"}]
+        with patch("chat.httpx.AsyncClient",side_effect=lambda **kw:client(transport=httpx.MockTransport(gateway))):
+            for i,route in enumerate(["/api/public?endpoint=chat/stream","/api/chat/stream"]):
+                headers={"x-vercel-oidc-token":"deployment"+str(i)}
+                self.assertTrue(self.client.get("/api/status",headers=headers).json()["online"])
+                response=self.client.post(route,json={"question":"Explain diversification","history":past if not i else []},headers=headers)
+                self.assertEqual(response.status_code,200)
+                self.assertIn("no-store",response.headers["cache-control"])
+                self.assertNotIn("vercel-cdn-cache-control",response.headers)
+                self.assertNotIn("deployment",response.text)
+                parts=events(response)
+                self.assertEqual("".join(p.get("delta","") for p in parts),"First reply.")
+                self.assertEqual(parts[-1]["turn"]["route"],MODEL)
+        self.assertEqual(calls[0][1]["history"][0]["answer"],"Private")
+        self.assertEqual(calls[1][1]["history"],[])
+        self.assertEqual([c[0] for c in calls],["Bearer deployment0","Bearer deployment1"])
+        local.assert_not_called()
+        save.assert_not_called()
 
-    @patch("chat.infer",new_callable=AsyncMock)
-    def test_bound_origin_token_stream_and_revocation(self,infer):
-        client=self.local_client()
-        infer.return_value=result("Paired reply")
-        self.assertEqual(client.post("/api/pair",headers=self.local,json=self.grant).status_code,200)
-        preflight=client.options("/api/chat/stream",headers={"Origin":self.origin,"Access-Control-Request-Method":"POST"})
-        self.assertEqual(preflight.headers["access-control-allow-origin"],self.origin)
-        for bad in ({"Origin":self.origin},{**self.headers,"Origin":"https://other.vercel.app"},
-                    {**self.headers,"Authorization":"Bearer invalid"}):
-            self.assertEqual(client.get("/api/chats",headers=bad).status_code,403)
-        self.assertEqual(client.put("/api/notes/MSFT",headers=self.headers,json={"body":"test"}).status_code,200)
-        self.assertEqual(client.get("/api/notes",headers=self.headers).json()["MSFT"],"test")
-        reply=client.post("/api/chat/stream",headers=self.headers,json={"question":"Explain diversification"})
-        self.assertIn("Paired reply",reply.text)
-        self.assertEqual(reply.headers["access-control-allow-origin"],self.origin)
-        self.assertEqual(client.post("/api/disconnect",headers=self.headers).status_code,200)
-        self.assertEqual(client.get("/api/notes",headers=self.headers).status_code,403)
+    def test_no_identity_and_input_limits(self):
+        c=self.client
+        body={"question":"Explain diversification"}
+        r=c.post("/api/chat/stream",json=body)
+        self.assertEqual(events(r)[-1]["turn"]["route"],"Assistant unavailable")
+        for bad in ({"history":[{}]*5},{"symbol":"../"},{"chat":42},{"model":"other"},{"question":" "*2}):
+            self.assertEqual(c.post("/api/chat/stream",json={**body,**bad}).status_code,422)
+        self.assertEqual(c.post("/api/chat/stream",json=body,headers={"Sec-Fetch-Site":"cross-site"}).status_code,403)
+        self.assertEqual(c.post("/api/chat/stream",json={"question":"a"*33000}).status_code,413)
+
+    def test_direct_financial_lookup_without_gateway(self):
+        row=dict(year=2025,revenue=120,source="https://example.org",end="2025-06-30")
+        facts={t:dict(name=t,rows=[row],stale=False) for t in ("MSFT","AAPL","GOOGL")}
+        with patch("chat.financials",return_value=facts):
+            res=self.client.post("/api/chat/stream",json={"question":"MSFT revenues FY2025"})
+        turn=events(res)[-1]["turn"]
+        self.assertIn("USD 120",turn["answer"])
+        self.assertEqual(turn["route"],"SEC")
+
+    def test_exact_quotes_do_not_require_inference(self):
+        quote=dict(points=[[100,15],[200,21]],price=21,name="Nvidia",symbol="NVDA",currency="USD",
+                   timestamp=200,session="Closed",change=1,stale=False,url="https://example.org")
+        with patch("chat.chart",return_value=quote):
+            res=self.client.post("/api/chat/stream",json={"question":"NVDA stock price"})
+        self.assertEqual(events(res)[-1]["turn"]["refs"][0]["chart"]["price"],21)

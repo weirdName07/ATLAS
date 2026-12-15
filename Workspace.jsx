@@ -1,6 +1,5 @@
 import React,{useState,useEffect,useRef} from "react"
 import Markdown from "react-markdown"
-import {hosted,paired} from "./connection.mjs"
 import {ArrowUpRight,Bookmark,BookOpen,ChartNoAxesCombined,Download,FileText,MessageSquare,Newspaper,RefreshCw,X} from "lucide-react"
 import {api,Box,Drawer,date,fmt,compact,color,pct,companies,download,useFeed} from "./common.jsx"
 
@@ -113,16 +112,15 @@ function Filing({symbol,item,close,save}){
   </Drawer>
 }
 
-export function useNotes(session){
+export function useNotes(){
   const [draft,write]=useState({}),[status,set]=useState({}),[ready,load]=useState(false)
   const cache=useRef({}),timers=useRef({}),requests=useRef({})
   useEffect(()=>{
     let active=true
     cache.current={};write({});load(false);set({})
-    if(hosted&&!paired())return
     api("notes").then(rows=>{if(active){cache.current=rows;write(rows);load(true)}}).catch(()=>{if(active)set({error:true})})
     return ()=>{active=false;Object.values(timers.current).forEach(clearTimeout)}
-  },[session])
+  },[])
   function update(t,text,fast=false){
     cache.current[t]=text
     write({...cache.current})
@@ -153,7 +151,7 @@ export function Workspace({symbol,tab,select,notes,saved,save,open}){
     {tab==="notes"?<>
       <div className="noteTools"><button onClick={()=>toggle(!preview)}>{preview?"Edit":"Markdown preview"}</button>
         <small>{Array.from(new Set(body.match(/#[\w-]+/g))).slice(0,4).join(" ")}</small>
-        <button disabled={!status?.includes("Retry")} onClick={()=>notes.update(symbol,body,true)}>{hosted&&!paired()?"Connect PC for notes":notes.status.error?"Load failed":status||"Autosave"}</button>
+        <button disabled={!status?.includes("Retry")} onClick={()=>notes.update(symbol,body,true)}>{notes.status.error?"Load failed":status||"Autosave"}</button>
         <button title="Download Markdown" onClick={()=>download(symbol+".md",body)}><Download/></button></div>
       {preview?<div className="markdown scroll"><Markdown skipHtml components={{img:()=>null}}>{body}</Markdown></div>:
       <textarea disabled={!notes.ready} maxLength={20000} aria-label="Research notes" placeholder={"Notes on "+symbol+" · Markdown and #tags"} value={body} onChange={e=>notes.update(symbol,e.target.value)} onBlur={()=>{if(status==="Saving…")notes.update(symbol,body,true)}}/>}

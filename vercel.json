@@ -7,8 +7,8 @@
   "functions": {
     "api/public.py": {
       "maxDuration": 60,
-      "includeFiles": "{seed.json,articles.py,catalog.py,feeds.py,finance.py,statements.py,ticks.py}",
-      "excludeFiles": "{data/**,node_modules/**,dist/**,.venv/**,test_*.py,chat.py,app.py,research.py,retrieval.py,pairing.py}"
+      "includeFiles": "{seed.json,articles.py,catalog.py,feeds.py,finance.py,statements.py,ticks.py,chat.py,gateway.py,research_core.py,revenue.py}",
+      "excludeFiles": "{data/**,node_modules/**,dist/**,.venv/**,test_*.py,app.py,research.py,retrieval.py}"
     }
   },
   "rewrites": [
