@@ -6,6 +6,7 @@ import "@fontsource/ibm-plex-mono/latin-400.css"
 import "./terminal.css"
 import "./desk.css"
 import "./pro.css"
+import {readChatStream} from "./chatStream.mjs"
 import {hosted,hostedQuestion,saveThread} from "./connection.mjs"
 import MarketChart from "./Chart.jsx"
 import {News,Article,Financials,Workspace,useNotes} from "./Workspace.jsx"
@@ -91,37 +92,20 @@ function Conversation({symbol,period,status,draft,write,highlight,story,attach,s
     try{
       const previous=log.slice(0,editing??log.length)
       const payload=hosted?hostedQuestion(question,symbol,period,story,previous):{question,chat:id,symbol,period,edit:editing,story:story?.id}
-      const response=await fetch("/api/chat/stream",{method:"POST",headers:{"Content-Type":"application/json"},signal:controller.current.signal,
+      const response=await fetch("/api/chat/stream",{method:"POST",headers:{"Content-Type":"application/json",Accept:"text/event-stream"},signal:controller.current.signal,
         body:JSON.stringify(payload)})
       if(response.status===429){fail("Please wait a minute before sending another question.");write(question);return}
       if(!response.ok)throw Error()
-      const reader=response.body.pipeThrough(new TextDecoderStream()).getReader()
-      let buffer="",complete=false
-      for(;;){
-        const {value,done}=await reader.read()
-        if(done)break
-        buffer+=value
-        const items=buffer.split("\n\n");buffer=items.pop()
-        for(const item of items){
-          const msg=JSON.parse(item.slice(6))
-          if(msg.error)throw Error()
-          if(msg.stage)progress(msg.stage)
-          if(msg.reset)update("")
-          if(msg.delta)update(old=>old+msg.delta)
-          if(msg.turn){
-            const revision=editing!==null
-            const chat=hosted?(revision||!id?crypto.randomUUID():id):msg.turn.chat
-            const turns=[...previous,{...msg.turn,chat}]
-            open(chat);setLog(turns);edit(null);complete=true
-            if(hosted){
-              try{await saveThread(chat,turns,revision)}
-              catch{fail("This browser could not save the chat. It remains open until you leave.")}
-            }
-            history.reload()
-          }
-        }
-      }
-      if(!complete)throw Error()
+      const turn=await readChatStream(response.body,{signal:controller.current.signal,update,progress})
+      const revision=editing!==null
+      const chat=hosted?(revision||!id?crypto.randomUUID():id):turn.chat
+      const turns=[...previous,{...turn,chat}]
+      open(chat);setLog(turns);edit(null)
+      if(hosted){
+        saveThread(chat,turns,revision).then(history.reload).catch(()=>{
+          fail("This browser could not save the chat. It remains open until you leave.")
+        })
+      }else history.reload()
     }catch(e){fail(e.name==="AbortError"?"Stopped.":"Could not complete the request. Try again shortly.");write(question)}
     finally{wait("");update("")}
   }

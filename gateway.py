@@ -31,7 +31,8 @@ class Gateway:
                                   "citations":{"type":"array","items":{"type":"integer"}}},
                     "required":["answer","citations"]}}},
         }
-        async with client.stream("POST",URL,headers={"Authorization":"Bearer "+self.token},json=body) as response:
+        headers={"Authorization":"Bearer "+self.token,"Accept":"text/event-stream","Accept-Encoding":"identity"}
+        async with client.stream("POST",URL,headers=headers,json=body) as response:
             response.raise_for_status()
             async for line in response.aiter_lines():
                 if not line.startswith("data:"):

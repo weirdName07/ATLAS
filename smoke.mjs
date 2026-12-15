@@ -4,6 +4,48 @@ import {createRequire} from "node:module"
 import React from "react"
 import {renderToStaticMarkup} from "react-dom/server"
 import assert from "node:assert/strict"
+import {readChatStream} from "./chatStream.mjs"
+{
+  const encode=s=>new TextEncoder().encode(s)
+  const event=msg=>"data: "+JSON.stringify(msg)+"\r\n\r\n"
+  const final=answer=>event({turn:{answer,refs:[]}})
+  function stream(){
+    let wire
+    const body=new ReadableStream({start(c){wire=c}})
+    const abort=new AbortController(),frames=[],stages=[]
+    const result=readChatStream(body,{signal:abort.signal,update:s=>frames.push(s),progress:s=>stages.push(s)})
+    return {wire,abort,frames,stages,result}
+  }
+  const burst=stream()
+  burst.wire.enqueue(encode(event({delta:"An entire "})+event({delta:"reply at once."})+final("An entire reply at once.")))
+  burst.wire.close()
+  await new Promise(resolve=>setImmediate(resolve))
+  assert.deepEqual(burst.frames,["An "])
+  assert.equal((await burst.result).answer,"An entire reply at once.")
+  assert.ok(burst.frames.length>2)
+  assert.equal(burst.frames.at(-1),"An entire reply at once.")
+
+  const live=stream()
+  const first=encode(event({stage:"Reading"})+event({delta:"₹42 "}))
+  for(const byte of first)live.wire.enqueue(Uint8Array.of(byte))
+  await new Promise(resolve=>setImmediate(resolve))
+  assert.deepEqual(live.frames,["₹42 "])
+  assert.deepEqual(live.stages,["Reading"])
+  live.wire.enqueue(encode(event({delta:"discard this draft"})+event({reset:true})+final("Verified answer.")))
+  assert.equal((await live.result).answer,"Verified answer.")
+  assert.equal(live.frames.at(-1),"Verified answer.")
+  assert.ok(!live.frames.some(s=>s.includes("discard")))
+
+  const stopped=stream()
+  stopped.wire.enqueue(encode(final("This queued reply must stop promptly.")))
+  await new Promise(resolve=>setImmediate(resolve))
+  stopped.abort.abort()
+  await assert.rejects(stopped.result,{name:"AbortError"})
+  const broken=stream()
+  broken.wire.close()
+  await assert.rejects(broken.result,/Incomplete/)
+  console.log("Live, batched, reset, cancelled and incomplete chat stream checks passed.")
+}
 {
   const bundle=await build({stdin:{contents:'export * from "./src.jsx"; export {default as Chart} from "./Chart.jsx"; export {rankStory} from "./Workspace.jsx"',resolveDir:process.cwd()},platform:"node",format:"cjs",bundle:true,write:false,
     loader:{".css":"empty"},external:["react","react-dom","lucide-react"]})

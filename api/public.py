@@ -90,7 +90,7 @@ async def dispatch(request: Request, call_next):
             return JSONResponse({"detail":"Request too large"},413)
     response = await call_next(request)
     if request.method!="GET" or request.scope["path"]=="/api/status":
-        response.headers["Cache-Control"]="private, no-store"
+        response.headers["Cache-Control"]="private, no-store, no-transform"
     elif response.status_code == 200:
         response.headers["Vercel-CDN-Cache-Control"] = "public, s-maxage=30, stale-while-revalidate=30"
     return response

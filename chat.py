@@ -571,10 +571,13 @@ def stream_response(q,context,*,folder=None,gateway=None):
                     if not final.startswith(sent):
                         sent = ""
                         yield event(reset=True)
-                    for piece in re.findall(r"\S+\s*|\s+",final[len(sent):]):
+                    # Direct lookups and verified replacements have no live model
+                    # tokens. Yield between words so the transport can flush them.
+                    pieces = re.findall(r"\S+\s*|\s+",final[len(sent):])
+                    delay = min(.021, 1.5/max(1,len(pieces)))
+                    for piece in pieces:
                         yield event(delta=piece)
-                        if not gateway:
-                            await asyncio.sleep(.021)
+                        await asyncio.sleep(delay)
                     if gateway:
                         turn = dict(question=q.question,symbol=symbol,created=int(time.time()),**answer)
                     else:
@@ -584,4 +587,5 @@ def stream_response(q,context,*,folder=None,gateway=None):
         finally:
             task.cancel()
             await asyncio.gather(task,return_exceptions=True)
-    return StreamingResponse(events(),media_type="text/event-stream",headers={"Cache-Control":"no-store","X-Accel-Buffering":"no"})
+    return StreamingResponse(events(),media_type="text/event-stream",headers={
+        "Cache-Control":"private, no-store, no-transform", "X-Accel-Buffering":"no"})
