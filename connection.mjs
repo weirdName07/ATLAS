@@ -21,10 +21,21 @@ export async function browserRecord(path,opts={}){
   throw Error("Unknown browser record")
 }
 
+export function retryable(turn){
+  return Boolean(turn.evidenceOnly||turn.gatewayIssue||/^(AI access denied|Assistant unavailable|No coverage|Chart analysis|Unverified answer)\b/.test(turn.route))
+}
+
+const chartPeriod=t=>t.period??t.refs?.find(r=>r.chart)?.chart.period
+
+export function retryQuestion(turns,index,period){
+  const turn=turns[index]
+  return hostedQuestion(turn.question,turn.symbol,chartPeriod(turn)??period,turn.story,turns.slice(0,index))
+}
+
 export function hostedQuestion(question,symbol,period,story,previous){
   return {question,symbol,period,story:story?.id,history:previous.slice(-4).map(t=>({
-    question:t.question,answer:t.answer.slice(0,600),symbol:t.symbol,story:t.story?.id,
-    period:t.period??t.refs?.find(r=>r.chart)?.chart.period
+    question:t.question,answer:retryable(t)?"":t.answer.slice(0,600),symbol:t.symbol,story:t.story?.id,
+    period:chartPeriod(t)
   }))}
 }
 

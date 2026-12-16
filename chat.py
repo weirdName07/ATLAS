@@ -18,7 +18,7 @@ from pydantic import BaseModel, Field
 from rank_bm25 import BM25Plus
 from starlette.concurrency import run_in_threadpool
 
-from feeds import (WATCH, RANGES, chart, coverage, financials, filings, news, report_text, stamp, valid, TLS)
+from feeds import (WATCH, RANGES, chart, coverage, financials, filings, news, report_text, stamp, statements, valid, TLS)
 from finance import COMPANIES, notes
 from research_core import HOST, MODEL, Query, fact_answer, METRICS, tokens, INJECTION
 from gateway import CLOUD, GatewayDenied
@@ -281,7 +281,33 @@ async def headlines(text,symbol=None):
         match = re.compile(r"(?<!\w)(?:"+"|".join(re.escape(w) for w in words if w)+r")(?!\w)",re.I)
         rows = [row for row in rows if match.search(row["title"])]
     rows = sorted(rows,key=lambda row:-len(terms.intersection(tokens(row["title"]))))
-    return [ref(row["publisher"],row["url"],row["title"]+" · "+stamp(row["time"])) for row in rows[:8]]
+    return [ref(row["publisher"],row["url"],row["title"]+" · "+stamp(row["time"])+
+                (" · Publisher preview: "+row["summary"][:420] if row.get("summary") else "")) for row in rows[:8]]
+
+
+async def risk_evidence(symbol,text):
+    """Keep recent reporting and financial context available when the filing body is missing."""
+    async def limited(call,default):
+        try:
+            async with asyncio.timeout(16):
+                return await call
+        except (TimeoutError,httpx.HTTPError):
+            return default
+
+    (passages,_),facts,stories = await asyncio.gather(
+        limited(filing_evidence(symbol,text+" risk factors adverse impact",None),([],None)),
+        limited(statements(symbol),{}),limited(headlines(text,symbol),[]))
+    records = list(passages)
+    for row in facts.get("rows",[])[-2:]:
+        metrics = [f"{label} USD {row[key]:,}" for key,label in (
+            ("revenue","revenue"),("operating","operating income"),("capex","capital expenditure"),
+            ("fcf","free cash flow")) if row.get(key) is not None]
+        if metrics:
+            name = f"{symbol} · SEC Company Facts · FY{row['year']}"
+            records.append(ref(name+(" · cached" if facts.get("stale") else ""),row["source"],
+                               f"Year ended {row['end']} · "+", ".join(metrics)))
+    records.extend(stories[:3])
+    return records
 
 
 def numbers(text):
@@ -387,6 +413,11 @@ in answer and integer source IDs in citations. Return exactly one JSON object,
 {"answer":"your answer","citations":[1,2]}. Use [] if there are no records.
 No Markdown fences, reasoning traces or extra fields."""
     article = bool(evidence and evidence[0].get("article"))
+    if not article and re.search(r"\brisks?\b",text,re.I):
+        prompt += """ Identify material risks supported by the supplied records. For each, connect
+a specific observation to a possible business impact and what would confirm or weaken it.
+Separate company disclosures from your inferences. A news preview only supports what it says.
+Never describe financial statement figures as risk disclosures. State gaps in coverage."""
     if evidence and evidence[0].get("analyst"):
         prompt += """ These are public headlines about analyst actions. Summarize only explicit
 ratings or changes and name the sources. Do not infer consensus or claim to have read a report."""
@@ -446,7 +477,7 @@ digits. Return valid JSON with an answer string and citations containing only su
             return evidence_only(text,evidence,"I couldn't verify the answer. Please rephrase the question.","Unverified answer")
         return result(answer.answer,cited,cloud.model if cloud else MODEL)
     except GatewayDenied as exc:
-        logging.warning("Hosted assistant unavailable (403) reason=%s model=%s",exc,cloud.model if cloud else MODEL)
+        logging.warning("Hosted assistant denied reason=%s model=%s",exc,cloud.model if cloud else MODEL)
         message = "The AI provider denied access. The ATLAS owner needs to check model access."
         turn = evidence_only(text,evidence,message,"AI access denied")
         turn["gatewayIssue"] = str(exc)
@@ -459,7 +490,11 @@ digits. Return valid JSON with an answer string and citations containing only su
             logging.warning("Hosted assistant unavailable (%s)",code or type(exc).__name__)
         message = ("The assistant is at its usage limit. Please try again later." if code in (402,429)
                    else "The assistant is temporarily unavailable. Please try again later.")
-        return evidence_only(text,evidence,message,"Assistant unavailable")
+        route = "Usage limit reached" if code in (402,429) else "Assistant unavailable"
+        turn = evidence_only(text,evidence,message,route)
+        if cloud and code:
+            turn["gatewayIssue"] = "http_"+str(code)
+        return turn
 
 
 async def discuss(q,context):
@@ -547,6 +582,15 @@ async def respond(q,context):
         return await infer(text,context,evidence),symbol
     drivers = bool(re.search(r"\b(driving|drivers?|catalysts?)\b",text,re.I))
     macro_risk = re.search(r"\brisks?\b",text,re.I) and (symbol.startswith("^") or "=" in symbol or symbol.endswith("-USD"))
+    # Respect explicit requests for a particular filing or historical period.
+    if (not macro_risk and len(chosen)<=1 and not year and not price and
+            re.search(r"\brisks?\b",text,re.I) and not re.search(
+                r"\b(10-?[kq]|[86]-?k|20-f|filings?|annual report|quarter\w*|sec)\b",text,re.I)):
+        records = await risk_evidence(symbol,text)
+        if records:
+            return await infer(text,context,records),symbol
+        return result(f"No recent disclosures or relevant reporting were available for {symbol}.",
+                      route="No coverage"),symbol
     if drivers or macro_risk:
         price = events = True
         if macro_risk:

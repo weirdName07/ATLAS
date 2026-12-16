@@ -90,7 +90,7 @@ import {readChatStream} from "./chatStream.mjs"
 {
   await import("fake-indexeddb/auto")
   globalThis.location=new URL("https://atlas-example.vercel.app/")
-  const {hosted,hostedQuestion,browserRecord,saveThread}=await import("./connection.mjs")
+  const {hosted,hostedQuestion,browserRecord,saveThread,retryQuestion,retryable}=await import("./connection.mjs")
   assert.equal(hosted,true)
   const turns=Array.from({length:6},(_,i)=>({question:"Question "+i,answer:"a".repeat(900),symbol:"AAPL",refs:[{chart:{points:[[1,10]]}}]}))
   await saveThread("first",turns,false)
@@ -101,6 +101,19 @@ import {readChatStream} from "./chatStream.mjs"
   turns.at(-1).refs[0].chart.period="17y"
   const next=hostedQuestion("What changed?","MSFT","3mo",null,turns)
   assert.equal(next.history.at(-1).period,"17y")
+  const failed=[
+    {...turns[0],route:"Chart analysis",refs:[{chart:{period:"10y"}}]},
+    {...turns[1],route:"AI access denied · Ars Technica",story:{id:"a".repeat(64)}},
+    {...turns[2],route:"No coverage"}
+  ]
+  assert.ok(failed.every(retryable))
+  assert.equal(retryQuestion(failed,0,"1d").period,"10y")
+  const retry=retryQuestion(failed,1,"1d")
+  assert.equal(retry.story,failed[1].story.id)
+  assert.equal(retry.symbol,"AAPL")
+  assert.equal(retry.history.length,1)
+  assert.equal(retry.history[0].answer,"")
+  assert.equal(failed[0].answer.length,900)
   assert.equal(next.history.length,4)
   assert.equal(next.history[0].question,"Question 2")
   assert.equal(next.history[0].answer.length,600)

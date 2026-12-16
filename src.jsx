@@ -7,7 +7,7 @@ import "./terminal.css"
 import "./desk.css"
 import "./pro.css"
 import {readChatStream} from "./chatStream.mjs"
-import {hosted,hostedQuestion,saveThread} from "./connection.mjs"
+import {hosted,hostedQuestion,retryable,retryQuestion,saveThread} from "./connection.mjs"
 import MarketChart from "./Chart.jsx"
 import {News,Article,Financials,Workspace,useNotes} from "./Workspace.jsx"
 import {api,fmt,priceFmt,date,pct,color,Box,Line,useFeed,useStored,Drawer,compact} from "./common.jsx"
@@ -85,13 +85,18 @@ function Conversation({symbol,period,status,draft,write,highlight,story,attach,s
     toggle(false);fail("");write("");edit(null);attach(null)
     try{const turns=i?await api("chats/"+i):[];setLog(turns);attach(turns.at(-1)?.story??null);open(i);input.current?.focus()}catch{fail("Unable to open conversation.")}
   }
-  async function submit(question){
+  async function submit(question,retryIndex=null){
     if(!question.trim()||busy)return
+    const index=retryIndex??editing
+    if(retryIndex!==null){
+      edit(index);attach(log[index].story??null)
+    }
     controller.current=new AbortController()
     wait(question);write("");fail("");toggle(false);update("");progress("Looking up records")
     try{
-      const previous=log.slice(0,editing??log.length)
-      const payload=hosted?hostedQuestion(question,symbol,period,story,previous):{question,chat:id,symbol,period,edit:editing,story:story?.id}
+      const previous=log.slice(0,index??log.length)
+      const payload=retryIndex!==null?retryQuestion(log,index,period):
+        hosted?hostedQuestion(question,symbol,period,story,previous):{question,chat:id,symbol,period,edit:editing,story:story?.id}
       const response=await fetch("/api/chat/stream",{method:"POST",headers:{"Content-Type":"application/json",Accept:"text/event-stream"},signal:controller.current.signal,
         body:JSON.stringify(payload)})
       if(response.status===429){fail("Please wait a minute before sending another question.");write(question);return}
@@ -99,8 +104,9 @@ function Conversation({symbol,period,status,draft,write,highlight,story,attach,s
       const stream={signal:controller.current.signal,update,progress}
       const turn=await readChatStream(response.body,stream)
       stream.signal.throwIfAborted()
-      if(story&&!turn.story&&turn.period)attach(null)
-      const revision=editing!==null
+      if(retryIndex!==null)attach(turn.story??null)
+      else if(story&&!turn.story&&turn.period)attach(null)
+      const revision=index!==null
       const chat=hosted?(revision||!id?crypto.randomUUID():id):turn.chat
       const turns=[...previous,{...turn,chat}]
       open(chat);setLog(turns);edit(null)
@@ -140,15 +146,16 @@ function Conversation({symbol,period,status,draft,write,highlight,story,attach,s
         <small>{turn.route}{turn.evidenceOnly&&turn.refs.length?" · Source data only":""}</small>
         <p className={turn.answer.length>620&&!full[j]?"clip":""}>{turn.answer}</p>
         <div className="answerActions">{turn.answer.length>620&&<button onClick={()=>reveal({...full,[j]:!full[j]})}>{full[j]?"Less":"Expand answer"}</button>}
+        {hosted&&retryable(turn)&&<button title="Retry in a new chat with the original sources" disabled={!!busy||!!draft.trim()||editing!==null} onClick={()=>submit(turn.question,j)}><RefreshCw/>Retry in new chat</button>}
         <button onClick={()=>saveInsight(turn)}><NotebookPen/>Save to notes</button></div>
         <Citations refs={turn.refs} highlight={highlight}/>
-        {j===log.length-1&&!busy&&<div className="follow">{(turn.story?["What evidence is missing?","Whose view is absent?"]:["What could change that?","Explain the risks for "+turn.symbol]).map(t=><button key={t} onClick={()=>{write(t);input.current?.focus()}}>{t}</button>)}</div>}
+        {j===log.length-1&&!busy&&editing===null&&!draft&&(!story||story.id===turn.story?.id)&&<div className="follow">{(turn.story?["What evidence is missing?","Whose view is absent?"]:["What could change that?","Explain the risks for "+turn.symbol]).map(t=><button key={t} onClick={()=>{if(turn.story)attach(turn.story);write(t);input.current?.focus()}}>{t}</button>)}</div>}
       </div>)}
       {busy&&<div className="turn"><div className="question">{busy}</div>{partial?<><small>{stage}</small><p className="writing">{partial}</p></>:<small className="writing">{stage}</small>}</div>}
       {error&&<small>{error}</small>}<div ref={bottom}/>
     </div>
     <div className="composer">
-      {hosted&&<small className="cloudNotice">{status?.provider?"Chat uses Groq AI.":status?"Cloud AI offline. Quotes, charts and source excerpts available.":"Checking cloud AI…"} History stays in this browser.</small>}
+      {hosted&&<small className="cloudNotice" title={status?.revision?"Server build "+status.revision:""}>{status?.provider==="groq"?"Chat uses Groq AI.":status?.online?"Older server build. Refresh before retrying.":status?"Cloud AI offline. Quotes, charts and source excerpts available.":"Checking cloud AI…"} History is saved in this browser.</small>}
       {editing!==null&&<div className="editing">Edit · saves as a new chat<button disabled={!!busy} onClick={()=>{edit(null);attach(log.at(-1)?.story??null);write("")}}><X/>Cancel</button></div>}
       {story&&<div className="article-focus"><div><small>{story.publisher} · Follow-ups use this story</small><a href={story.url} target="_blank" rel="noreferrer">{story.title}</a></div><button aria-label="Detach story" title="Detach story" onClick={()=>{attach(null);if(draft===articlePrompt)write("")}}><X/></button></div>}
       <textarea ref={input} readOnly={!!busy} aria-label="Ask Atlas" maxLength={900} placeholder="Ask Atlas a question…" value={draft} onChange={e=>write(e.target.value)} onKeyDown={e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();submit(draft)}}}/>

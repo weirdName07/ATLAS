@@ -21,6 +21,25 @@ def sample():
 
 
 class Charts(unittest.IsolatedAsyncioTestCase):
+    async def test_risks_with_missing_annual_report(self):
+        facts={"rows":[dict(year=2026,end="2026-06-30",revenue=123,capex=12,source="https://example.org/sec")]}
+        news={"items":[dict(title=title,time=123,publisher="Wire",url="https://example.org/news",
+                            summary="Storage operations failed.") for title in ("Microsoft outage","Unrelated event")]}
+        with patch("chat.filing_evidence",side_effect=TimeoutError), patch("chat.statements",return_value=facts), \
+                patch("chat.news",return_value=news),patch("chat.infer",new_callable=AsyncMock) as model:
+            _,symbol=await respond(Ask(question="Explain the risks for MSFT",symbol="NVDA"),[])
+            self.assertEqual(symbol,"MSFT")
+            records=model.await_args.args[2]
+            self.assertEqual(len(records),2)
+            self.assertIn("capital expenditure USD 12",records[0]["text"])
+            self.assertIn("Storage operations failed",records[1]["text"])
+
+    async def test_explicit_filing_risk_does_not_substitute_current_news(self):
+        with patch("chat.filing_evidence",return_value=([],None)),patch("chat.risk_evidence") as other:
+            turn,_=await respond(Ask(question="What risks are in the MSFT FY2024 10-K?"),[])
+            self.assertEqual(turn["route"],"No coverage")
+            other.assert_not_called()
+
     async def test_arbitrary_window_and_fewer_observations(self):
         rows=sample()["points"]
         reply={"chart":{"result":[dict(timestamp=[t for t,_ in rows],
