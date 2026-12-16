@@ -1,31 +1,26 @@
-"""Public read-only feeds. No user-provided URLs or chat text leave the process."""
+"""Market and news feeds. The client can select a symbol, never an upstream URL."""
 import asyncio
-import html
 import hashlib
-import os
+import html
 import re
 import time
-import ssl
-import certifi
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from urllib.parse import quote, urlparse
 from xml.etree import ElementTree
 
 import httpx
-from bs4 import BeautifulSoup
 from fastapi import APIRouter, HTTPException
-from starlette.concurrency import run_in_threadpool
-
 from fastapi.responses import StreamingResponse
+
 from catalog import GROUPS, LABELS, TOPICS
+from feed_cache import cached
+from sec_feeds import router as sec_router
+from sources import CHANNELS, get, valid
 from ticks import events, merge
-from finance import COMPANIES
-from statements import build_statements
 
 router = APIRouter(prefix="/api")
-UA = "ATLAS Research/1.0 (local financial dashboard)"
-CHANNELS = {k:v for sources in TOPICS.values() for k,v in sources.items()}
+router.include_router(sec_router)
 TOPIC = {name:topic for topic,sources in TOPICS.items() for name in sources}
 WATCH = {
     "^GSPC":"S&P 500","^IXIC":"Nasdaq","^NSEI":"Nifty 50","^FTSE":"FTSE 100",
@@ -37,48 +32,30 @@ WATCH = {
     "BHP.AX":"BHP","RY.TO":"Royal Bank of Canada",
 }
 RANGES = {"1d":"5m","5d":"30m","1mo":"1d","3mo":"1d","6mo":"1d","1y":"1d","5y":"1wk","max":"1mo"}
-CACHE = {}
-LOCKS = {}
-SEC = asyncio.Lock()
-SLOTS = asyncio.Semaphore(6)
-TLS = ssl.create_default_context(cafile=certifi.where())
-
-
-async def cached(key,ttl,load):
-    async with LOCKS.setdefault(key,asyncio.Lock()):
-        last = CACHE.get(key)
-        now = time.time()
-        if last and now<last[0]:
-            return last[1]
-        try:
-            result = dict(await load(),fetched=int(time.time()),stale=False)
-        except (httpx.HTTPError,ValueError,IndexError,KeyError,TypeError,ElementTree.ParseError,OverflowError):
-            result = dict(last[1] if last else {},stale=True)
-            ttl = min(ttl,45)
-        if len(CACHE)>512:
-            CACHE.pop(next(iter(CACHE)))
-        CACHE[key] = (time.time()+ttl,result)
-        return result
-
-
-async def get(url,sec=False):
-    headers = {"User-Agent":os.getenv("SEC_USER_AGENT") or UA} if sec else {"User-Agent":UA}
-    async with httpx.AsyncClient(headers=headers,verify=TLS,follow_redirects=True,timeout=18 if sec else 8) as client:
-        if sec:
-            async with SEC:
-                await asyncio.sleep(.55)
-                return (await client.get(url)).raise_for_status()
-        async with SLOTS:
-            return (await client.get(url)).raise_for_status()
-
-
-def valid(symbol):
-    return bool(re.fullmatch(r"\^?[A-Z0-9][A-Z0-9.=~-]{0,18}",symbol))
+RANGES.update({f"{years}y":"1mo" for years in range(2,101) if years!=5})
 
 
 async def chart(symbol,period="1d"):
     if not valid(symbol) or period not in RANGES:
         raise HTTPException(422,"Use a valid exchange ticker and chart range.")
+    # Arbitrary year counts aren't supported by every exchange. Slice the same
+    # cached MAX history for chat, the chart and comparisons, without mutating it.
+    if period.endswith("y") and RANGES[period]=="1mo":
+        full = await chart(symbol,"max")
+        if not full.get("points"):
+            return full
+        last = datetime.fromtimestamp(full["points"][-1][0],timezone.utc).date()
+        year = last.year-int(period[:-1])
+        try:
+            start = last.replace(year=year)
+        except ValueError:  # leap day
+            start = last.replace(year=year,day=28)
+        cutoff = datetime(start.year,start.month,start.day,tzinfo=timezone.utc).timestamp()
+        points = [p for p in full["points"] if p[0]>=cutoff]
+        base = points[0][1]
+        return dict(full,points=points,candles=[c for c in full["candles"] if c[0]>=cutoff],
+                    annotations=[e for e in full["annotations"] if e["time"]>=cutoff],
+                    change=round((full["price"]/base-1)*100,2) if base else None)
     async def load():
         path = f"/v8/finance/chart/{quote(symbol)}?range={period}&interval={RANGES[period]}&events=div%2Csplits"
         try:
@@ -180,7 +157,10 @@ async def feed(name):
         for node in ElementTree.fromstring(raw).findall(".//item")[:40]:
             title = html.unescape(node.findtext("title") or "").strip()
             link = (node.findtext("link") or "").strip()
-            if not title or urlparse(link).scheme not in ("https","http"):
+            if not title or len(link)>4096:
+                continue
+            parsed = urlparse(link)
+            if not parsed.hostname or parsed.username or parsed.scheme not in ("https","http"):
                 continue
             try:
                 date = node.findtext("pubDate") or ""
@@ -210,103 +190,6 @@ async def news():
                 feeds={n:{"topic":TOPIC[n],"stale":r["stale"],"fetched":r.get("fetched")} for n,r in zip(CHANNELS,results)})
 
 
-async def statements(t):
-    async def load():
-        cik = await cik_for(t)
-        if not cik:
-            raise ValueError()
-        r = await get(f"https://data.sec.gov/api/xbrl/companyfacts/CIK{cik:010d}.json",True)
-        records = await run_in_threadpool(build_statements,r.json(),cik)
-        if not records["rows"]:
-            raise ValueError()
-        if t in COMPANIES:
-            records["name"]=COMPANIES[t]["name"]
-        return records
-    return await cached(("facts",t),3600,load)
-
-
-@router.get("/statements")
-async def financials(symbol:str=""):
-    tickers=list(COMPANIES)
-    if symbol and valid(symbol) and symbol not in tickers:
-        tickers.append(symbol)
-    return dict(zip(tickers,await asyncio.gather(*(statements(t) for t in tickers))))
-
-
-async def cik_for(symbol):
-    if symbol in COMPANIES:
-        return COMPANIES[symbol]["cik"]
-    async def load():
-        data = (await get("https://www.sec.gov/files/company_tickers.json",True)).json()
-        return {"map":{v["ticker"]:v["cik_str"] for v in data.values()}}
-    return (await cached("ciks",86400,load)).get("map",{}).get(symbol)
-
-
-async def filings(symbol):
-    if not valid(symbol):
-        raise HTTPException(422,"Unknown ticker")
-    async def load():
-        cik = await cik_for(symbol)
-        if not cik:
-            raise ValueError()
-        data = (await get(f"https://data.sec.gov/submissions/CIK{cik:010d}.json",True)).json()
-        recent = data["filings"]["recent"]
-        items = []
-        for i,form in enumerate(recent["form"]):
-            if form not in {"10-K","10-Q","20-F","8-K","6-K"}:
-                continue
-            acc = recent["accessionNumber"][i].replace("-","")
-            doc = recent["primaryDocument"][i]
-            if not acc.isdigit() or not re.fullmatch(r"[\w.-]+\.html?",doc):
-                continue
-            description=recent["primaryDocDescription"][i] or ""
-            codes=recent["items"][i] or ""
-            default={"10-K":"Annual report","10-Q":"Quarterly report","8-K":"Current report",
-                     "6-K":"Foreign issuer update","20-F":"Annual report"}[form]
-            title=description if description and description.upper()!=form else default
-            items.append(dict(form=form,title=title,codes=codes,date=recent["filingDate"][i],end=recent["reportDate"][i],
-                              url=f"https://www.sec.gov/Archives/edgar/data/{cik}/{acc}/{doc}"))
-        return dict(items=items,name=data["name"])
-    return await cached(("filings",symbol),900,load)
-
-
-@router.get("/filings")
-async def reports(symbol:str):
-    return await filings(symbol.upper())
-
-
-def parse_filing(raw):
-    soup = BeautifulSoup(raw,"html.parser")
-    for tag in soup.find_all(["script","style","head","ix:header","ix:hidden","noscript"]):
-        tag.decompose()
-    tables = []
-    for table in soup.find_all("table"):
-        rows = [" ".join(" ".join(tr.stripped_strings).split()) for tr in table.find_all("tr")]
-        if rows:
-            tables.append(rows)
-        table.decompose()
-    text = " ".join(" ".join(soup.stripped_strings).split())
-    words = text.split()
-    paragraphs = [" ".join(words[i:i+155]) for i in range(0,len(words),135)]
-    for table in tables:
-        if len(table)>2:
-            header = " | ".join(table[:3])[:300]
-            paragraphs.extend(header+" | "+" | ".join(table[i:i+10]) for i in range(3,len(table),10))
-    return dict(tables=tables,paragraphs=paragraphs)
-
-
-async def report_text(item):
-    async def load():
-        r = await get(item["url"],True)
-        if len(r.content)>25_000_000:
-            raise ValueError()
-        parsed = await run_in_threadpool(parse_filing,r.content)
-        if not parsed["paragraphs"]:
-            raise ValueError()
-        return parsed
-    return await cached(("text",item["url"]),86400,load)
-
-
 def stamp(ts):
     return datetime.fromtimestamp(ts,timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
 
@@ -325,24 +208,12 @@ async def caps():
 @router.get("/story/{key}")
 async def story(key:str):
     from articles import resolve,read_story
+    if not re.fullmatch(r"[a-f0-9]{64}",key):
+        raise HTTPException(404,"Story unavailable")
     item=await resolve(key)
     if not item:
         raise HTTPException(404,"Story unavailable")
     return dict(item=item,paragraphs=await read_story(item))
-
-
-@router.get("/brief")
-async def brief(symbol:str,filing:str):
-    items=(await filings(symbol)).get("items",[])
-    selected=next((x for x in items if x["url"]==filing),None)
-    if not selected:
-        raise HTTPException(404,"Filing unavailable")
-    body=await report_text(selected)
-    text=" ".join(body.get("paragraphs",[]))
-    lines=re.split(r"(?<=[.!?])\s+",text)
-    matches=[line for line in lines if 65<len(line)<490 and re.search(
-        r"\b(?:increased|decreased|declined|announced|entered into|appointed|terminated|approved|repurchased|declared|reported)\b",line,re.I)]
-    return {"highlights":list(dict.fromkeys(matches))[:6]}
 
 
 @router.get("/coverage")

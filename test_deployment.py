@@ -7,7 +7,8 @@ from unittest.mock import patch
 import httpx
 from fastapi.testclient import TestClient
 
-from api.public import app, bursts
+from api.public import app
+from guardrails import bursts
 from gateway import MODEL, URL
 
 
@@ -61,7 +62,7 @@ class StreamingTests(unittest.IsolatedAsyncioTestCase):
 class DeploymentTests(unittest.TestCase):
     def setUp(self):
         bursts.clear()
-        self.enterContext(patch.dict(os.environ,{"VERCEL":"1","AI_GATEWAY_API_KEY":"","VERCEL_OIDC_TOKEN":""}))
+        self.enterContext(patch.dict(os.environ,{"VERCEL":"1","GROQ_API_KEY":""}))
         self.client=self.enterContext(TestClient(app))
 
     def test_cloud_has_no_workspace_endpoints(self):
@@ -77,7 +78,7 @@ class DeploymentTests(unittest.TestCase):
             self.assertEqual(data.json()["price"],123)
             self.assertIn("public",data.headers["vercel-cdn-cache-control"])
 
-    @patch("chat.local_chunks",side_effect=AssertionError("Unexpected local model access"))
+    @patch("inference.local_chunks",side_effect=AssertionError("Unexpected local model access"))
     @patch("chat.save",side_effect=AssertionError("Unexpected server persistence"))
     def test_hosted_stream_and_context_isolation(self,save,local):
         calls=[]
@@ -95,7 +96,8 @@ class DeploymentTests(unittest.TestCase):
         past=[{"question":"Earlier","answer":"Private","symbol":"MSFT"}]
         with patch("chat.httpx.AsyncClient",side_effect=lambda **kw:client(transport=httpx.MockTransport(gateway))):
             for i,route in enumerate(["/api/public?endpoint=chat/stream","/api/chat/stream"]):
-                headers={"x-vercel-oidc-token":"deployment"+str(i)}
+                os.environ["GROQ_API_KEY"]="deployment"+str(i)
+                headers={"x-vercel-oidc-token":"ignored"}
                 self.assertTrue(self.client.get("/api/status",headers=headers).json()["online"])
                 response=self.client.post(route,json={"question":"Explain diversification","history":past if not i else []},headers=headers)
                 self.assertEqual(response.status_code,200)
@@ -121,24 +123,44 @@ class DeploymentTests(unittest.TestCase):
         self.assertEqual(c.post("/api/chat/stream",json=body,headers={"Sec-Fetch-Site":"cross-site"}).status_code,403)
         self.assertEqual(c.post("/api/chat/stream",json={"question":"a"*33000}).status_code,413)
 
+    def test_groq_isolated_from_automatic_vercel_identity(self):
+        os.environ.update(GROQ_API_KEY="",VERCEL_OIDC_TOKEN="unused",AI_GATEWAY_API_KEY="unused")
+        self.assertFalse(self.client.get("/api/status").json()["online"])
+        os.environ["GROQ_API_KEY"]="test-groq"
+        self.assertEqual(self.client.get("/api/status").json()["model"],MODEL)
+        requests=[]
+        def reply(request):
+            requests.append(str(request.url))
+            self.assertEqual(request.headers["authorization"],"Bearer test-groq")
+            payload=json.loads(request.content)
+            self.assertTrue(payload["stream"])
+            self.assertEqual(payload["model"],MODEL)
+            self.assertNotIn("response_format",payload)
+            if len(requests)>1:
+                return httpx.Response(429)
+            body="".join("data: "+json.dumps({"choices":[{"delta":{"content":chunk}}]})+"\n\n"
+                         for chunk in ['{"answer":"Two ', 'ideas.","citations":[]}'])
+            return httpx.Response(200,text=body+"data: [DONE]\n\n")
+        client=httpx.AsyncClient
+        with patch("chat.httpx.AsyncClient",side_effect=lambda **kw:client(transport=httpx.MockTransport(reply))):
+            def ask():
+                return events(self.client.post("/api/chat/stream",json={"question":"Explain diversification"}))[-1]["turn"]
+            self.assertEqual(ask()["answer"],"Two ideas.")
+            self.assertIn("limit",ask()["answer"])
+        self.assertEqual(requests,[URL,URL])
+
     def test_gateway_denial_is_classified_without_logging_provider_content(self):
         client=httpx.AsyncClient
-        for data,reason in [
-            ({"type":"customer_verification_required"},"customer_verification_required"),
-            ({"message":"Model is outside the free tier."},"free_tier_model"),
-            ({"message":"Blocked by team restrictions"},"team_restriction"),
-            ({"type":"access_denied","message":"Forbidden"},"access_denied"),
-            (None,"access_denied"),
-        ]:
+        os.environ["GROQ_API_KEY"]="test-secret"
+        for data,reason in [(401,"invalid_key"),(403,"access_denied")]:
             def denied(request):
-                if data is None:
-                    return httpx.Response(403,text="private-details")
-                return httpx.Response(403,json={"error":dict(data,internal="private-details")})
+                return httpx.Response(data,text="private-details")
             with self.subTest(reason=reason), self.assertLogs(level="WARNING") as logs, patch(
                     "chat.httpx.AsyncClient",side_effect=lambda **kw:client(transport=httpx.MockTransport(denied))):
                 res=self.client.post("/api/chat/stream",json={"question":"Explain diversification"},
                                      headers={"x-vercel-oidc-token":"test-secret"})
                 self.assertEqual(events(res)[-1]["turn"]["route"],"AI access denied")
+                self.assertEqual(events(res)[-1]["turn"]["gatewayIssue"],reason)
             self.assertIn("reason="+reason,str(logs.output))
             self.assertNotIn("private-details",res.text+str(logs.output))
             self.assertNotIn("test-secret",res.text+str(logs.output))

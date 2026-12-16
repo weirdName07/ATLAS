@@ -7,7 +7,8 @@ from unittest.mock import AsyncMock,patch
 from fastapi.testclient import TestClient
 
 from app import app
-from chat import numbers, result, table_value, preview, OUT
+from chat import table_value
+from inference import numbers, result, preview, OUT
 from ticks import decode
 from feeds import valid
 
@@ -58,6 +59,11 @@ class TerminalTests(unittest.TestCase):
         self.assertEqual(len(self.client.get(f"/api/chats/{a}").json()),3)
         self.assertEqual([t["question"] for t in self.client.get(f"/api/chats/{b}").json()],
                          ["Explain diversification","Explain briefly"])
+        self.assertEqual(self.client.delete(f"/api/chats/{a}",headers={"Origin":"https://other.test"}).status_code,403)
+        self.assertEqual(self.client.delete(f"/api/chats/{a}").status_code,204)
+        self.assertEqual(self.client.get(f"/api/chats/{a}").json(),[])
+        self.assertEqual([m["id"] for m in self.client.get("/api/chats").json()],[b])
+        self.assertEqual(len(self.client.get(f"/api/chats/{b}").json()),2)
 
     @patch("chat.chart",new_callable=AsyncMock)
     def test_persisted_chart(self,mock):

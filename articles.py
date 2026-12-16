@@ -8,7 +8,9 @@ import httpx
 from bs4 import BeautifulSoup
 from starlette.concurrency import run_in_threadpool
 
-from feeds import UA, TLS, cached, news
+from feed_cache import cached
+from sources import UA, TLS
+from feeds import news
 
 DOMAINS = ("indianexpress.com thehindu.com ndtv.com timesofindia.indiatimes.com "
            "bbc.com bbc.co.uk espn.com upi.com bloomberg.com economictimes.indiatimes.com "
@@ -26,7 +28,7 @@ NOISE = re.compile(r"^(?:advertisement|also read|read more|related stories|sign 
 def remember(item):
     STORIES[item["id"]] = item
     STORIES.move_to_end(item["id"])
-    while len(STORIES)>5000:
+    while len(STORIES)>2000:
         STORIES.popitem(last=False)
 
 
@@ -45,7 +47,7 @@ def destination(url):
 
 
 async def fetch(url):
-    async with READERS, httpx.AsyncClient(verify=TLS,timeout=9,headers={"User-Agent":UA}) as client:
+    async with READERS, httpx.AsyncClient(verify=TLS,trust_env=False,timeout=9,headers={"User-Agent":UA}) as client:
         for _ in range(4):
             target = destination(url)
             async with client.stream("GET",target) as response:

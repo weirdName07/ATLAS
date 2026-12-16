@@ -1,31 +1,30 @@
 import React,{useState,useEffect} from "react"
-import {Minimize2,Maximize2} from "lucide-react"
+export {Box} from "./Panel.jsx"
 import {hosted,browserRecord} from "./connection.mjs"
 const api=async(path,opts)=>{
   if(hosted&&/^(notes|chats)(\/|$)/.test(path))return browserRecord(path,opts)
-  const res=await fetch("/api/"+path,opts)
+  const res=await fetch("/api/"+path,{cache:"no-store",...opts})
   if(!res.ok)throw Error("Request failed ("+res.status+")")
-  return res.json()
+  return res.status===204?null:res.json()
 }
 const fmt=(x,n=2)=>x==null?"—":x.toLocaleString("en-US",{minimumFractionDigits:n,maximumFractionDigits:n})
 const priceFmt=v=>fmt(v,v!=null&&Math.abs(v)<10?5:2)
 const date=(ts,full=false)=>ts?new Date(ts*1000).toLocaleString("en-GB",{...(full?{month:"short",day:"2-digit"}:{}),hour:"2-digit",minute:"2-digit"}):"—"
 const pct=n=>n==null?"—":(n>0?"+":"")+fmt(n)+"%"
 const color=n=>n==null?"":n<0?"down":"up"
-const periods=["1d","5d","1mo","3mo","6mo","1y","5y","max"]
+const periods=["1d","5d","1mo","3mo","6mo","1y","5y","10y","max"]
 const companies={MSFT:"Microsoft",GOOGL:"Alphabet",AAPL:"Apple"}
-const metrics={revenue:"Revenue",operating:"Operating income",net:"Net income",margin:"Operating margin",growth:"Revenue growth"}
-const amount=(r,k)=>r[k]==null?"—":typeof r[k]==="string"?r[k]+"%":"$"+fmt(r[k]/1e9)+"B"
 
 function useFeed(path,ms,initial=null){
-  const [state,set]=useState({path,data:initial}),[version,retry]=useState(0)
+  const [state,set]=useState({path,data:initial,loading:!!path}),[version,retry]=useState(0)
   useEffect(()=>{
     if(!path)return
+    const controller=new AbortController()
     let stopped=false,timer
     async function load(){
       const started=Date.now()
       try{
-        const data=await api(path)
+        const data=await api(path,{signal:controller.signal})
         if(!stopped)set({path,data})
       }catch{
         if(!stopped)set(prev=>({path,data:prev.path===path?prev.data:initial,error:true}))
@@ -33,28 +32,9 @@ function useFeed(path,ms,initial=null){
       if(!stopped&&ms)timer=setTimeout(load,Math.max(3000,ms-(Date.now()-started)))
     }
     load()
-    return ()=>{stopped=true;clearTimeout(timer)}
+    return ()=>{stopped=true;controller.abort();clearTimeout(timer)}
   },[path,ms,version])
-  return {...(state.path===path?state:{data:initial}),reload:()=>retry(n=>n+1)}
-}
-
-function Box({title,icon:Icon,tools,area,children}){
-  const [big,expand]=useState(false)
-  useEffect(()=>{
-    const key=e=>{if(e.key==="Escape")expand(false)}
-    if(big)window.addEventListener("keydown",key)
-    return ()=>window.removeEventListener("keydown",key)
-  },[big])
-  useEffect(()=>{
-    const close=()=>expand(false)
-    window.addEventListener("atlas-chart",close)
-    return ()=>window.removeEventListener("atlas-chart",close)
-  },[])
-  return <section tabIndex={-1} className={"box "+area+(big?" expanded":"")}>
-    <div className="bar"><Icon size={15}/><h2>{title}</h2><div className="tools">{tools}</div>
-      <button aria-label={(big?"Restore ":"Expand ")+title} onClick={()=>expand(!big)}>{big?<Minimize2/>:<Maximize2/>}</button>
-    </div>{children}
-  </section>
+  return {...(state.path===path?state:{data:initial,loading:!!path}),reload:()=>retry(n=>n+1)}
 }
 
 function Line({points=[],green=true,large=false,hover}){
@@ -71,7 +51,7 @@ function Line({points=[],green=true,large=false,hover}){
 }
 
 
-export {api,fmt,priceFmt,date,pct,color,periods,companies,useFeed,Box,Line}
+export {api,fmt,priceFmt,date,pct,color,periods,companies,useFeed,Line}
 export const compact=n=>n==null?"—":new Intl.NumberFormat("en-US",{notation:"compact",maximumFractionDigits:2}).format(n)
 export function useStored(key,start){
   const [value,set]=useState(()=>{try{return JSON.parse(localStorage.getItem(key))??start}catch{return start}})

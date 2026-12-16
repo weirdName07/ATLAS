@@ -2,7 +2,7 @@
 :root{--bg:#101720;--line:#202a37;--dim:#95a6ba;--accent:#ffac56;background:#080d14;color:#e3eaf1}
 body{background:#080d14!important}
 header{gap:clamp(12px,2vw,36px);height:64px;padding:0 20px;background:#0d141d;box-shadow:none}
-header .brand{font-size:18px}
+
 header .find{flex:1;width:auto;max-width:650px;min-width:200px;padding:10px 14px;border-radius:8px;background:#182331;border-color:#243446}
 .find input{font-size:13px}
 header nav{display:flex;gap:clamp(4px,.7vw,16px);align-items:center;margin-left:auto}
@@ -24,7 +24,7 @@ main.wide .chat{display:none}
 main .box{border:none;border-radius:8px;background:#111923;box-shadow:none}
 main .price,main .news,main .workspace{background:#101822}
 main .box:focus-within,.price:has(.restore){box-shadow:inset 0 0 0 1px #896037;outline:none}
-main .expanded,main .expanded:focus-within{position:fixed;inset:10px;z-index:25;box-shadow:0 0 0 110vmax #060b12ee}
+main .expanded,main .expanded:focus-within{position:fixed;inset:10px;z-index:25;box-shadow:0 12px 48px #0005}
 main .bar{padding:0 13px;height:42px;gap:8px;box-shadow:none;background:#151f2b;border:0}
 .bar h2{font-size:13px;font-weight:600}
 .tools{gap:7px}
@@ -170,4 +170,4 @@ select{border:0;background:#202c3a;padding:5px 7px;border-radius:5px}
 @media(min-width:1600px){.watchRow .stock{padding:10px}.stock code,.facts table{font-size:12px}.facts td{padding:4px 9px}.bar h2{font-size:14px}.tabs button{font-size:12px}}
 @media(max-width:1300px){header{gap:14px;padding:0 12px}header nav{gap:0}header nav button{font-size:11px}.chat .bar>svg{display:none}.chat .bar h2{font-size:12px}.chat .bar .tools{gap:1px}.tape button{min-width:128px;padding:0 9px}.tape .spark{right:10px}.workspace .tabs button{padding:6px}.bar .tools button{padding:3px}.price .bar .tools{gap:3px}}
 @media(max-width:1120px){header{flex-wrap:wrap;height:auto;gap:6px 18px;padding:10px 14px 0}header nav{order:4;width:100%;justify-content:space-between}header .find{max-width:none}main,main.wide{height:auto;grid-template-columns:minmax(294px,34fr) minmax(0,66fr);grid-template-rows:435px 230px 310px 530px;grid-template-areas:"markets price" "news facts" "news workspace" "chat chat"}main.wide{grid-template-rows:435px 230px 310px}.chat .bar>svg{display:block}.chat .context .spark{height:24px}.chat .welcome button{padding:6px}.chartQuote div b{font-size:14px}}
-@media(max-width:790px){header{gap:5px}.brand{font-size:14px}header .find{min-width:110px;padding:7px}.find kbd{display:none}.find input{font-size:11px}.assistantToggle{font-size:0;padding:5px}header nav{overflow:auto}.marketStatus{display:none}main,main.wide{display:flex;flex-direction:column;padding:6px;gap:7px}.box{height:380px}.price{order:-2;height:420px}.chat{order:-1;height:520px}.workspace{height:325px}.facts{height:238px}.expanded{height:auto}.bar{overflow-x:auto;scrollbar-width:none}.chartQuote div{flex-basis:100%}.chartTop{gap:3px}.switch button{padding:5px}.tools select{max-width:80px}.tabs{flex-wrap:wrap}.bar .tools{gap:2px}.price .tools button{font-size:0;gap:0}.news .tools button{font-size:11px}.workspace .tabs{gap:1px}.workspace .tabs button{font-size:10px}.chat .composer{margin:8px}.docrow{font-size:11px}}
+@media(max-width:790px){header{gap:5px}header .find{min-width:110px;padding:7px}.find kbd{display:none}.find input{font-size:11px}.assistantToggle{font-size:0;padding:5px}header nav{overflow:auto}.marketStatus{display:none}main,main.wide{display:flex;flex-direction:column;padding:6px;gap:7px}.box{height:380px}.price{order:-2;height:420px}.chat{order:-1;height:520px}.workspace{height:325px}.facts{height:238px}.expanded{height:auto}.bar{overflow-x:auto;scrollbar-width:none}.chartQuote div{flex-basis:100%}.chartTop{gap:3px}.switch button{padding:5px}.tools select{max-width:80px}.tabs{flex-wrap:wrap}.bar .tools{gap:2px}.price .tools button{font-size:0;gap:0}.news .tools button{font-size:11px}.workspace .tabs{gap:1px}.workspace .tabs button{font-size:10px}.chat .composer{margin:8px}.docrow{font-size:11px}}

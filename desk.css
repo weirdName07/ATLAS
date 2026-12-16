@@ -1,10 +1,10 @@
 /* Instrument surfaces */
 :root{--accent:#feb258;--bg:#111720;--line:#29323c}
 header{background:linear-gradient(180deg,#191f28,#10151c);box-shadow:inset 0 -1px #0008}
-.brand svg{filter:drop-shadow(1px 2px 0 #974d18)}
+
 .bar{background:linear-gradient(#202936,#19212c);box-shadow:inset 0 1px #ffffff0c,0 2px 3px #0002}
 .box{border-radius:4px;box-shadow:0 3px 6px #0004,inset 0 0 1px #ffffff25}
-.expanded{box-shadow:0 0 0 100vmax #03070bd9}
+
 .matches{max-height:55vh;overflow:auto}
 .matches button{white-space:normal;text-align:left}
 .matches small{margin-left:auto}
@@ -22,8 +22,6 @@ header{background:linear-gradient(180deg,#191f28,#10151c);box-shadow:inset 0 -1p
 .stock>div{min-width:0}
 .stock b{display:block;overflow:hidden;text-overflow:ellipsis}
 .stock code{font-size:11px}
-.flash{animation:priceFlash .65s ease-out}
-@keyframes priceFlash{from{color:var(--accent);background:#b76f1c4d}to{background:transparent}}
 .pin{position:absolute;pointer-events:none;width:9px;height:9px;z-index:2;transform:translate(-50%,-50%);background:var(--accent);border-radius:50%;box-shadow:0 0 0 4px #ffad4533,0 0 15px #ffaa4577;border:1px solid #241702}
 .pin b{white-space:nowrap;position:absolute;padding:3px 6px;font:11px var(--mono);background:#352716;color:#ffc473;border:1px solid #9e7037;border-radius:4px}
 .sample{position:absolute;border-radius:50%;width:7px;height:7px;transform:translate(-50%,-50%);background:#fff;border:1px solid #18202c;pointer-events:none;z-index:2}
@@ -31,7 +29,7 @@ header{background:linear-gradient(180deg,#191f28,#10151c);box-shadow:inset 0 -1p
 .restore,.citation button{color:var(--accent);font-size:12px}
 .restore{position:absolute;right:12px;bottom:4px}
 .price:has(.restore){border-color:#ba874a}
-.orb{display:block;width:152px;max-height:20vh;margin:0 auto 18px;filter:drop-shadow(0 4px 12px #f58d261a)}
+
 .welcome{text-align:center;margin-top:9%}
 .welcome h3{font-size:18px;font-weight:560;letter-spacing:-.3px}
 .welcome p{font:11px var(--mono)}
@@ -52,5 +50,5 @@ header{background:linear-gradient(180deg,#191f28,#10151c);box-shadow:inset 0 -1p
 .story>div{flex-wrap:wrap;gap:5px}
 @media(max-width:1280px){.markets .bar>svg{display:none}.markets select{width:112px}.stock .spark{max-width:42px}}
 @media(max-width:960px){.breadth{gap:7px}.bars{display:none}.find{flex:1}}
-@media(max-width:680px){.breadth{display:none}.orb{width:105px}.pin b{font-size:9px}.markets select{width:130px}}
+@media(max-width:680px){.breadth{display:none}.pin b{font-size:9px}.markets select{width:130px}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}

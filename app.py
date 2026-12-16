@@ -4,7 +4,9 @@ from fastapi import FastAPI, HTTPException
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from finance import COMPANIES, DATA, ROOT, notes, open_store, snapshot
+from guardrails import install
+from suggestions import Topic, suggest
+from finance import DATA, ROOT, notes, open_store, snapshot
 from feeds import router as feed_router, valid
 from chat import router
 from starlette.middleware.trustedhost import TrustedHostMiddleware
@@ -20,8 +22,14 @@ async def lifespan(app):
 app = FastAPI(title="ATLAS", lifespan=lifespan)
 app.state.folder = DATA
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1","localhost","testserver"])
+install(app)
 app.include_router(router)
 app.include_router(feed_router)
+
+
+@app.post("/api/suggestions")
+async def starters(topic: Topic):
+    return {"suggestions": await suggest(topic)}
 
 
 @app.get("/api/companies")

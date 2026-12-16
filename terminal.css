@@ -3,7 +3,7 @@
 body{margin:0!important;background:#080c11!important}
 button,input,select,textarea{font:inherit;color:inherit;border:0;background:none}
 button,a,select,summary{cursor:pointer;transition:background .14s,color .14s}
-button,a,.bar,.tools,.switch,.right,header,header span,header time,.brand,.find,.instrument,.quote,.composer>div,.story>div,.history>div,.turn small{display:flex;align-items:center;gap:7px}
+button,a,.bar,.tools,.switch,.right,header,header span,header time,.find,.instrument,.quote,.composer>div,.story>div,.history>div,.turn small{display:flex;align-items:center;gap:7px}
 button{padding:4px;color:var(--dim);white-space:nowrap;justify-content:center;border-radius:4px}
 button svg,a svg,header time svg,.find svg,.turn small svg{width:14px;height:14px;flex:none}
 button:hover,button[aria-pressed=true]{color:#fff;background:#232e3c}
@@ -16,8 +16,8 @@ h2,h3,p{margin:0}
 code,time,kbd{font:12px var(--mono);font-variant-numeric:tabular-nums}
 small,footer,.caption,time{font-size:11px;color:var(--dim)}
 header{height:55px;padding:0 18px;gap:3vw;border-bottom:1px solid var(--line);background:#0e131a}
-.brand{font-size:19px;letter-spacing:3px;font-weight:760;color:#f5f7fb;gap:10px}
-.brand svg,.bar>svg{color:var(--accent)}
+
+.bar>svg{color:var(--accent)}
 .find{position:relative;width:min(31vw,460px);background:#090e14;border:1px solid var(--line);padding:6px 10px;border-radius:5px;color:var(--dim)}
 .find input{width:100%;min-width:0;color:white;font-size:12px}
 ::placeholder{color:#8694a7}
@@ -38,9 +38,9 @@ i.on{background:#38d5a1;box-shadow:0 0 7px #38d5a155}
 .up{color:#3cd7a1}
 .down{color:#ff707c}
 main{display:grid;height:calc(100dvh - 121px);min-height:680px;padding:9px;gap:9px;grid-template-columns:minmax(310px,26fr) minmax(0,23fr) minmax(0,23fr) minmax(325px,28fr);grid-template-rows:minmax(0,46fr) minmax(0,31fr) minmax(0,23fr);grid-template-areas:"markets price price chat" "news facts facts chat" "news filings notes chat"}
-.markets{grid-area:markets}.price{grid-area:price}.chat{grid-area:chat}.news{grid-area:news}.facts{grid-area:facts}.filings{grid-area:filings}.notes{grid-area:notes}
+.markets{grid-area:markets}.price{grid-area:price}.chat{grid-area:chat}.news{grid-area:news}.facts{grid-area:facts}
 .box{display:flex;position:relative;min-width:0;min-height:0;flex-direction:column;background:var(--bg);border:1px solid var(--line);border-radius:6px;overflow:hidden}
-.expanded{position:fixed;inset:24px;z-index:20;box-shadow:0 0 0 50vw #04080ed9}
+
 .bar{height:38px;flex:none;border-bottom:1px solid var(--line);padding:0 10px 0 13px;background:#161d27;gap:8px}
 h2{font-size:13px;letter-spacing:.05px;font-weight:620;white-space:nowrap}
 .tools{margin-left:auto;gap:5px;font-size:12px}
@@ -89,7 +89,7 @@ tbody tr:hover,.filing:hover,.story:hover{background:#161f29}
 .filing{padding:8px 12px;color:var(--dim);font:11px var(--mono);border-bottom:1px solid #222b36}
 .filing b{color:#d8e4f3;min-width:44px}
 .filing svg{margin-left:auto}
-.notes textarea{resize:none;flex:1;width:100%;padding:12px;line-height:1.55;min-height:0}
+
 .thread{padding:16px;overflow-wrap:anywhere}
 .welcome{margin:12% 0 0}
 .emblem{display:grid;place-items:center;width:44px;height:44px;border-radius:10px;background:#30271e;border:1px solid #55402c;color:var(--accent);margin-bottom:18px}
@@ -100,8 +100,8 @@ h3{font-size:19px;letter-spacing:-.55px;font-weight:600}
 .history{top:38px;max-height:60%;overflow:auto}
 .history>div{justify-content:space-between;padding-left:8px;font-weight:600}
 .history>div button{width:auto}
-.history>button span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.history>button time{margin-left:auto}
+
+
 .turn{margin-bottom:20px}
 .question{background:#202b3a;margin:0 0 16px auto;border-radius:10px 10px 1px 10px;padding:10px 13px;width:fit-content;max-width:92%;line-height:1.5;white-space:pre-wrap}
 .turn small{color:var(--accent);font-size:11px}
@@ -115,4 +115,4 @@ h3{font-size:19px;letter-spacing:-.55px;font-weight:600}
 .composer button{background:var(--accent);color:#13171b;padding:7px}
 @media(max-width:1220px){main{grid-template-columns:300px 1fr 1fr 312px}.stock{grid-template-columns:1fr 1.4fr 54px}.stock .spark{display:none}.stock small{font-size:9px}.tools{gap:2px}.tools select{max-width:105px}.bar{gap:5px;padding:0 7px}td,th{padding:7px 6px}.chat .tools button{font-size:11px}}
 @media(max-width:1030px){main{height:auto;grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-areas:"price price" "markets chat" "news chat" "facts facts" "filings notes";grid-template-rows:340px 330px 360px 240px 190px}.right span{display:none}.find{width:40vw}.stock{grid-template-columns:1fr 12% 1.4fr 54px}.stock .spark{display:block}}
-@media(max-width:680px){header{padding:0 10px;height:48px}.brand{font-size:15px}.brand svg{width:22px}.find{flex:1}.right,kbd{display:none}.find input{font-size:11px}.tape{height:57px}main{display:flex;flex-direction:column;padding:6px;gap:6px}.box{height:320px}.expanded{height:auto;inset:6px}.chat{order:-1;height:550px}.price{order:-2;height:285px}.facts{height:245px}.notes,.filings{height:180px}.stock{grid-template-columns:1fr 1.5fr 55px}.stock .spark{display:none}.tools select{max-width:90px}.bar h2{font-size:12px}.instrument a{display:none}.quote span{font-size:9px}.welcome{margin-top:4px}}
+@media(max-width:680px){header{padding:0 10px;height:48px}.find{flex:1}.right,kbd{display:none}.find input{font-size:11px}.tape{height:57px}main{display:flex;flex-direction:column;padding:6px;gap:6px}.box{height:320px}.expanded{height:auto;inset:6px}.chat{order:-1;height:550px}.price{order:-2;height:285px}.facts{height:245px}.stock{grid-template-columns:1fr 1.5fr 55px}.stock .spark{display:none}.tools select{max-width:90px}.bar h2{font-size:12px}.instrument a{display:none}.quote span{font-size:9px}.welcome{margin-top:4px}}

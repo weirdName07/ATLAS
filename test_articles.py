@@ -67,7 +67,7 @@ class ArticleTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("RSS preview",response["answer"])
         self.assertEqual(model.call_args.args[2][0]["article"],"summary")
 
-    @patch("chat.completion",new_callable=AsyncMock)
+    @patch("inference.completion",new_callable=AsyncMock)
     @patch("articles.read_story",new_callable=AsyncMock)
     async def test_gateway_denial_keeps_sources_without_claiming_analysis(self,read,complete):
         from gateway import GatewayDenied
@@ -79,7 +79,7 @@ class ArticleTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response["refs"][0]["text"],read.return_value[0])
         self.assertEqual(response["story"]["id"],self.item["id"])
 
-    @patch("chat.completion",new_callable=AsyncMock)
+    @patch("inference.completion",new_callable=AsyncMock)
     async def test_unsupported_number_retries_once(self,complete):
         complete.side_effect=['{"answer":"Costs rose 78%.","citations":[1]}',
                               '{"answer":"Borrowing costs rose.","citations":[1]}']
