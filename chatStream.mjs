@@ -16,10 +16,12 @@ export async function readChatStream(body,{signal,update,progress}){
     const pending=target.slice(shown.length)
     // Keep small live deltas immediate and catch up faster after a large burst.
     const words=pending.match(/\S+\s*|\s+/gu)
-    const count=Math.ceil(words.length/55)
-    shown+=words.slice(0,count).join("")
+    const count=Math.ceil(words.length/72)
+    const piece=words.slice(0,count).join("")
+    shown+=piece
     update(shown)
-    timer=setTimeout(paint,32)
+    const pause=/[.!?]\s+$/u.test(piece)?88:/[,;:]\s+$/u.test(piece)?34:0
+    timer=setTimeout(paint,48+pause)
   }
   function append(text){
     target+=text

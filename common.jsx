@@ -18,7 +18,7 @@ const metrics={revenue:"Revenue",operating:"Operating income",net:"Net income",m
 const amount=(r,k)=>r[k]==null?"—":typeof r[k]==="string"?r[k]+"%":"$"+fmt(r[k]/1e9)+"B"
 
 function useFeed(path,ms,initial=null){
-  const [state,set]=useState({path,data:initial}),[version,retry]=useState(0)
+  const [state,set]=useState({path,data:initial,loading:!!path}),[version,retry]=useState(0)
   useEffect(()=>{
     if(!path)return
     let stopped=false,timer
@@ -35,10 +35,10 @@ function useFeed(path,ms,initial=null){
     load()
     return ()=>{stopped=true;clearTimeout(timer)}
   },[path,ms,version])
-  return {...(state.path===path?state:{data:initial}),reload:()=>retry(n=>n+1)}
+  return {...(state.path===path?state:{data:initial,loading:!!path}),reload:()=>retry(n=>n+1)}
 }
 
-function Box({title,icon:Icon,tools,area,children}){
+function Box({title,icon:Icon,tools,area,children,inactive=false}){
   const [big,expand]=useState(false)
   useEffect(()=>{
     const key=e=>{if(e.key==="Escape")expand(false)}
@@ -50,7 +50,7 @@ function Box({title,icon:Icon,tools,area,children}){
     window.addEventListener("atlas-chart",close)
     return ()=>window.removeEventListener("atlas-chart",close)
   },[])
-  return <section tabIndex={-1} className={"box "+area+(big?" expanded":"")}>
+  return <section inert={inactive} tabIndex={-1} className={"box "+area+(big&&!inactive?" expanded":"")}>
     <div className="bar"><Icon size={15}/><h2>{title}</h2><div className="tools">{tools}</div>
       <button aria-label={(big?"Restore ":"Expand ")+title} onClick={()=>expand(!big)}>{big?<Minimize2/>:<Maximize2/>}</button>
     </div>{children}

@@ -22,8 +22,6 @@ header{background:linear-gradient(180deg,#191f28,#10151c);box-shadow:inset 0 -1p
 .stock>div{min-width:0}
 .stock b{display:block;overflow:hidden;text-overflow:ellipsis}
 .stock code{font-size:11px}
-.flash{animation:priceFlash .65s ease-out}
-@keyframes priceFlash{from{color:var(--accent);background:#b76f1c4d}to{background:transparent}}
 .pin{position:absolute;pointer-events:none;width:9px;height:9px;z-index:2;transform:translate(-50%,-50%);background:var(--accent);border-radius:50%;box-shadow:0 0 0 4px #ffad4533,0 0 15px #ffaa4577;border:1px solid #241702}
 .pin b{white-space:nowrap;position:absolute;padding:3px 6px;font:11px var(--mono);background:#352716;color:#ffc473;border:1px solid #9e7037;border-radius:4px}
 .sample{position:absolute;border-radius:50%;width:7px;height:7px;transform:translate(-50%,-50%);background:#fff;border:1px solid #18202c;pointer-events:none;z-index:2}

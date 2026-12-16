@@ -5,6 +5,47 @@ import React from "react"
 import {renderToStaticMarkup} from "react-dom/server"
 import assert from "node:assert/strict"
 import {readChatStream} from "./chatStream.mjs"
+import {mergeQuote,readQuote,tickTime,subscribeQuotes} from "./quotes.mjs"
+{
+  const raw=JSON.stringify({type:"pricing",message:"CghFVVJVU0Q9WBWVYIk/GIC5/Z3PaCoDQ0NZMA44AUUN7ri9ZQBIfrrYAQj1AgBIfrr9Ag3uuL0="})
+  const tick=readQuote(raw)
+  assert.equal(tick.symbol,"EURUSD=X")
+  assert.equal(tick.timestamp,1797341032)
+  assert.equal(tick.change,-.09)
+  assert.equal(readQuote('{"type":"heartbeat"}'),undefined)
+  const row={symbol:tick.symbol,price:1,timestamp:tick.timestamp-1,points:[[tick.timestamp-1,1]],stale:true}
+  const current=mergeQuote(row,tick)
+  assert.equal(current.stale,false)
+  assert.equal(current.points.length,2)
+  assert.equal(mergeQuote(current,{...tick,price:1.1}).points.length,2)
+  assert.equal(mergeQuote(row,{...tick,timestamp:1}),row)
+  assert.equal(mergeQuote(row,{...tick,symbol:"XYZ"}),row)
+  assert.ok(tickTime(tick)>tickTime(row))
+  assert.ok(Math.abs(mergeQuote(row,tick,"10y").change-7.32599)<.0001)
+  const previous=globalThis.WebSocket
+  let socket,closed=0,received=[]
+  globalThis.document=new EventTarget()
+  globalThis.WebSocket=class {
+    constructor(){socket=this}
+    send(payload){assert.deepEqual(JSON.parse(payload).subscribe,[tick.symbol])}
+    close(){closed++}
+  }
+  try{
+    const stop=subscribeQuotes(tick.symbol,t=>received.push(t),()=>{})
+    socket.onopen()
+    socket.onmessage({data:"bad packet"})
+    socket.onmessage({data:raw})
+    assert.deepEqual(received,[tick])
+    document.hidden=true
+    document.dispatchEvent(new Event("visibilitychange"))
+    assert.equal(closed,1)
+    document.hidden=false
+    document.dispatchEvent(new Event("visibilitychange"))
+    stop()
+    assert.equal(closed,2)
+  }finally{globalThis.WebSocket=previous;delete globalThis.document}
+  console.log("Quote decoding, subscription lifecycle, ordering and period checks passed.")
+}
 {
   const encode=s=>new TextEncoder().encode(s)
   const event=msg=>"data: "+JSON.stringify(msg)+"\r\n\r\n"
@@ -53,6 +94,10 @@ import {readChatStream} from "./chatStream.mjs"
   new Function("require","module",bundle.outputFiles[0].text)(createRequire(import.meta.url),mod)
   const {App,Citations,Positions,Chart,rankStory}=mod.exports
   const html=renderToStaticMarkup(React.createElement(App))
+  for(const marker of ["glidePill","glassTrigger","sk-tape","sk-market","sk-news","sk-table","sk-chart","liquidStar","globalSearch"]){
+    assert.ok(html.includes(marker),marker)
+  }
+  assert.ok(!html.includes("<select"))
   for(const name of ["Global markets","Price chart","Financials","News wire","Research Notes","SEC Filings","Earnings Calls","Analyst Reports","Saved Documents","Candles","Compare","Studies","Draw","3M","5Y","MAX","Watchlists","Portfolio","Collapse assistant","Atlas assistant","History","New"]){
     assert.ok(html.includes(name),name)
   }

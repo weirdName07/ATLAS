@@ -1,3 +1,4 @@
+import {Glide,GlassSelect,Handoff} from "./motion.jsx"
 import React,{useState,useEffect,useRef} from "react"
 import Markdown from "react-markdown"
 import {ArrowUpRight,Bookmark,BookOpen,ChartNoAxesCombined,Download,FileText,MessageSquare,Newspaper,RefreshCw,X} from "lucide-react"
@@ -43,14 +44,14 @@ export function Financials({symbol}){
     download("atlas-"+type+".csv",lines.map(a=>a.join(",")).join("\n"))
   }
   return <Box title="Financials" area="facts" icon={ChartNoAxesCombined} tools={<>
-    <select aria-label="Frequency" value={type} onChange={e=>{change(e.target.value==="quarters");choose("")}}><option value="rows">Annual</option><option value="quarters">Quarterly</option></select>
-    <select aria-label="Issuer" value={current} onChange={e=>set(e.target.value)}><option value="">Peers</option>{tickers.map(t=><option key={t}>{t}</option>)}</select>
-    {!current&&<select aria-label="Reporting period" value={selected||""} onChange={e=>choose(e.target.value)}>{periods.map(y=><option key={y}>{y}</option>)}</select>}
+    <GlassSelect aria-label="Frequency" value={type} onChange={e=>{change(e.target.value==="quarters");choose("")}}><option value="rows">Annual</option><option value="quarters">Quarterly</option></GlassSelect>
+    <GlassSelect aria-label="Issuer" value={current} onChange={e=>set(e.target.value)}><option value="">Peers</option>{tickers.map(t=><option key={t}>{t}</option>)}</GlassSelect>
+    {!current&&<GlassSelect aria-label="Reporting period" value={selected||""} onChange={e=>choose(e.target.value)}>{periods.map(y=><option key={y}>{y}</option>)}</GlassSelect>}
     <button title="Export visible statement" onClick={csv} disabled={!list.length}><Download/></button></>}>
-    <div className="scroll">{list.length?<table><thead><tr><th>{current?"Period":"Issuer"}</th>{keys.map(k=><th key={k}>{labels[k]}</th>)}</tr></thead><tbody>
+    <Handoff className="scroll" pending={!feed.data&&!feed.error} kind="table">{list.length?<table><thead><tr><th>{current?"Period":"Issuer"}</th>{keys.map(k=><th key={k}>{labels[k]}</th>)}</tr></thead><tbody>
       {list.map(r=><tr key={r.t+r.end} className={r.t===symbol?"selected":""}><td><button onClick={()=>set(current?"":r.t)}>{current?period(r):r.t}</button></td>
         {keys.map(k=><td key={k}><button className={r[k]==null?"":k==="growth"||k.includes("Margin")||k==="margin"||+r[k]<0?color(+r[k]):""} title={labels[k]+" · "+r.end+" · Show calculation"} onClick={()=>inspect({t:r.t,row:r,k})}>{metric(r,k)}</button></td>)}</tr>)}
-    </tbody></table>:<div className="empty">{feed.data||feed.error?"No comparable statements":"Fetching SEC statements…"}</div>}</div>
+    </tbody></table>:<div className="empty">No comparable statements</div>}</Handoff>
     <footer>SEC · USD · Fiscal periods differ · Select any value for inputs{extra&&!tickers.includes(extra)&&feed.data?" · "+extra+" unavailable":""}{Object.values(data).some(d=>d.stale&&d.rows)?" · Cached":""}</footer>
     {item&&<Detail item={item} close={()=>inspect(null)}/>}
   </Box>
@@ -82,7 +83,7 @@ export function Article({item,close,ask,save}){
     <small>{item.publisher} · {date(item.time,true)}</small><h3>{item.title}</h3>
     <div className="actions"><button onClick={()=>{close();ask(item)}}><MessageSquare/>Discuss</button><button onClick={()=>save(item)}><Bookmark/>Save</button>
     <a href={item.url} target="_blank" rel="noreferrer">Publisher<ArrowUpRight/></a></div>
-    {body?.length?body.map((p,i)=><p key={i}>{p}</p>):<><small>{feed.data||feed.error?"Only the publisher preview is available":"Loading article…"}</small><p>{item.summary}</p></>}
+    <Handoff className="reader" pending={!feed.data&&!feed.error}>{body?.length?body.map((p,i)=><p key={i}>{p}</p>):<><small>Only the publisher preview is available</small><p>{item.summary}</p></>}</Handoff>
   </Drawer>
 }
 export function News({feed,ask,symbol,name,open}){
@@ -90,14 +91,14 @@ export function News({feed,ask,symbol,name,open}){
   const items=React.useMemo(()=>feed.data?.items.filter(x=>!filter||x.topic===filter).map(n=>rankStory(n,symbol,name))
     .sort((a,b)=>rank?b.score-a.score||b.time-a.time:b.time-a.time),[filter,rank,symbol,name,feed.data])
   return <Box title="News wire" area="news" icon={Newspaper} tools={<>
-    <select aria-label="News category" value={filter} onChange={e=>set(e.target.value)}><option value="">All topics</option>{feed.data?.topics?.map(n=><option key={n}>{n}</option>)}</select>
+    <GlassSelect aria-label="News category" value={filter} onChange={e=>set(e.target.value)}><option value="">All topics</option>{feed.data?.topics?.map(n=><option key={n}>{n}</option>)}</GlassSelect>
     <button aria-label="Toggle relevance ranking" onClick={()=>sort(!rank)}>{rank?"Ranked":"Latest"}</button><button aria-label="Refresh news" onClick={feed.reload}><RefreshCw/></button></>}>
-    <div className="scroll" key={symbol+filter+rank}>{!items?.length&&<div className="empty">{items||feed.error?"No stories":"Checking feeds…"}</div>}
+    <Handoff className="scroll" key={symbol+filter+rank} pending={feed.loading} kind="news">{!items?.length&&<div className="empty">No stories</div>}
       {items?.slice(0,100).map(n=><div className="story" key={n.url}><div><Publisher n={n}/><time>{date(n.time,true)}</time>
         <button title="Discuss in chat" onClick={()=>ask(n)}><MessageSquare/></button></div>
         <button className="headline" onClick={()=>open(n)}>{n.title}</button>
         <div className="tags">{n.breaking&&<b className="down">BREAKING</b>}{n.tag&&<b>{n.tag}</b>}<span>{n.topic}</span>
-        <span title="Headline wording only" className={n.tone==="Positive"?"up":n.tone==="Negative"?"down":""}>{n.tone}</span></div></div>)}</div>
+        <span title="Headline wording only" className={n.tone==="Positive"?"up":n.tone==="Negative"?"down":""}>{n.tone}</span></div></div>)}</Handoff>
     <footer>2 min · Tone from wording · {rank?symbol+" relevance":"Newest first"}{feed.error||Object.values(feed.data?.feeds||{}).some(f=>f.stale)?" · Partial feed":""}</footer>
   </Box>
 }
@@ -108,7 +109,7 @@ function Filing({symbol,item,close,save}){
     <h3>{item.title}</h3><div className="actions"><button onClick={()=>save(item)}><Bookmark/>Save</button><a href={item.url} target="_blank" rel="noreferrer">Original SEC document<ArrowUpRight/></a></div>
     <p>{item.form==="10-K"?"Annual results, risks and management discussion":item.form==="10-Q"?"Quarterly statements and business updates":item.form==="8-K"?"Material company update"+(item.codes?" · Items "+item.codes:""):"Issuer disclosure"} · {item.end}</p>
     <h4>Extracted highlights</h4>
-    {brief.data?.highlights?.length?brief.data.highlights.map((x,i)=><p key={i}>{x}</p>):<p>{brief.error||brief.data?"No reliable extracts. Open the filing to read it.":"Reading SEC disclosure…"}</p>}
+    <Handoff className="reader" pending={!brief.data&&!brief.error}>{brief.data?.highlights?.length?brief.data.highlights.map((x,i)=><p key={i}>{x}</p>):<p>No reliable extracts. Open the filing to read it.</p>}</Handoff>
   </Drawer>
 }
 
@@ -147,23 +148,23 @@ export function Workspace({symbol,tab,select,notes,saved,save,open}){
   const entries=tab==="sec"?docs.data?.items:tab==="saved"?saved:coverage.data?.[tab]?.items
   const tabs={sec:"SEC Filings",calls:"Earnings Calls",reports:"Analyst Reports",notes:"Research Notes",saved:"Saved Documents"}
   return <Box area="workspace" icon={BookOpen} title="Research workspace" tools={<small>{symbol}</small>}>
-    <div className="tabs">{Object.entries(tabs).map(([k,v])=><button aria-pressed={k===tab} key={k} onClick={()=>select(k)}>{v}</button>)}</div>
-    {tab==="notes"?<>
+    <Glide className="tabs">{Object.entries(tabs).map(([k,v])=><button aria-pressed={k===tab} key={k} onClick={()=>select(k)}>{v}</button>)}</Glide>
+    {tab==="notes"?<Handoff className="notesBody" pending={!notes.ready&&!notes.status.error}>
       <div className="noteTools"><button onClick={()=>toggle(!preview)}>{preview?"Edit":"Markdown preview"}</button>
         <small>{Array.from(new Set(body.match(/#[\w-]+/g))).slice(0,4).join(" ")}</small>
         <button disabled={!status?.includes("Retry")} onClick={()=>notes.update(symbol,body,true)}>{notes.status.error?"Load failed":status||"Autosave"}</button>
         <button title="Download Markdown" onClick={()=>download(symbol+".md",body)}><Download/></button></div>
       {preview?<div className="markdown scroll"><Markdown skipHtml components={{img:()=>null}}>{body}</Markdown></div>:
       <textarea disabled={!notes.ready} maxLength={20000} aria-label="Research notes" placeholder={"Notes on "+symbol+" · Markdown and #tags"} value={body} onChange={e=>notes.update(symbol,e.target.value)} onBlur={()=>{if(status==="Saving…")notes.update(symbol,body,true)}}/>}
-    </>:<div className="scroll" key={tab+symbol}>
+    </Handoff>:<Handoff className="scroll" key={tab+symbol} pending={tab==="sec"?docs.loading:tab!=="saved"&&coverage.loading}>
       {tab==="reports"&&<small>Public coverage of analyst actions · Full broker reports may require a subscription</small>}
       {tab==="calls"&&<small>Transcript links and earnings coverage</small>}
       {entries?.map(d=><div className="docrow" key={d.url}>
         <b>{d.form||d.publisher}</b>
         {d.form?<button onClick={()=>inspect(d)}>{d.title}{d.codes?" · "+d.codes:""}</button>:d.id?<button onClick={()=>open(d)}>{d.title}</button>:<a href={d.url} target="_blank" rel="noreferrer">{d.title}<ArrowUpRight/></a>}
         <time>{d.date||date(d.time,true)}</time><button className={saved.some(x=>x.url===d.url)?"accent":""} title="Toggle saved document" onClick={()=>save(d)}><Bookmark/></button></div>)}
-      {!entries?.length&&<small>{!entries&&!(tab==="sec"?docs.error:coverage.error)?"Checking coverage…":"No "+tabs[tab].toLowerCase()+" for "+symbol}</small>}
-    </div>}
+      {!entries?.length&&<small>{"No "+tabs[tab].toLowerCase()+" for "+symbol}</small>}
+    </Handoff>}
     {filing&&<Filing item={filing} symbol={symbol} close={()=>inspect(null)} save={save}/>}
   </Box>
 }
