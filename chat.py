@@ -9,7 +9,6 @@ import re
 import time
 from contextlib import closing
 from decimal import Decimal
-from typing import Literal
 
 import httpx
 import articles
@@ -19,10 +18,10 @@ from pydantic import BaseModel, Field
 from rank_bm25 import BM25Plus
 from starlette.concurrency import run_in_threadpool
 
-from feeds import (WATCH, chart, coverage, financials, filings, news, report_text, stamp, valid, TLS)
+from feeds import (WATCH, RANGES, chart, coverage, financials, filings, news, report_text, stamp, valid, TLS)
 from finance import COMPANIES, notes
 from research_core import HOST, MODEL, Query, fact_answer, METRICS, tokens, INJECTION
-from gateway import CLOUD, MODEL as CLOUD_MODEL, GatewayDenied
+from gateway import CLOUD, GatewayDenied
 from revenue import ALIASES, LINES, SCOPE
 
 router = APIRouter(prefix="/api")
@@ -32,7 +31,7 @@ COMPUTE = asyncio.Semaphore(1)
 class Ask(BaseModel):
     question: str = Field(min_length=1,max_length=900)
     symbol: str = "MSFT"
-    period: Literal["1d","5d","1mo","3mo","6mo","1y","5y","max"] = "1d"
+    period: str = Field("1d",pattern="^("+"|".join(RANGES)+")$")
     chat: int | None = None
     edit: int | None = Field(None,ge=0)
     story: str | None = Field(None,pattern=r"^[a-f0-9]{64}$")
@@ -103,6 +102,8 @@ def symbols(text):
             names.extend(["Google","YouTube","GOOG"])
         if ticker=="^NSEI":
             names.append("Nifty")
+        if ticker in {"GC=F","SI=F","HG=F","BTC-USD","ETH-USD"}:
+            names.append({"GC=F":"gold","SI=F":"silver","HG=F":"copper","BTC-USD":"BTC","ETH-USD":"ETH"}[ticker])
         if any(re.search(r"(?<!\w)"+re.escape(n)+r"(?!\w)",text,re.I) for n in names):
             found.append(ticker)
     for s in re.findall(r"\$([A-Za-z][A-Za-z0-9.-]{0,14})\b",text):
@@ -195,22 +196,69 @@ def price_text(value):
     return f"{value:,.2f}" if abs(value)>=10 else f"{value:,.5f}"
 
 
+def requested_period(text):
+    if re.search(r"\b(max(?:imum)?(?! drawdown)|all[- ]time|full (?:price )?history|since (?:inception|ipo))\b",text,re.I):
+        return "max"
+    if re.search(r"\b(today|intraday)\b",text,re.I):
+        return "1d"
+    if re.search(r"\b(?:past|last|over a) decade\b",text,re.I):
+        return "10y"
+    words = {"one":1,"two":2,"three":3,"five":5,"six":6,"ten":10,"fifteen":15,"twenty":20,"thirty":30}
+    match = re.search(r"\b(\d{1,3}|one|two|three|five|six|ten|fifteen|twenty|thirty)[ -]*(years?|yrs?|y|months?|mo|m|days?|d)\b(?!\s+(?:yield|treasury|bond|note|bill))",text.lower())
+    if match:
+        count,unit = match.groups()
+        return str(words.get(count,count))+{"y":"y","m":"mo","d":"d"}[unit[0]]
+
+
+def chart_facts(r,period):
+    points = r["points"]
+    def when(t):
+        return stamp(t) if period in ("1d","5d") else stamp(t)[:10]
+    first,a = points[0]
+    last,b = points[-1]
+    label = "available history" if period=="max" else period.upper()+" window"
+    if len(points)<2:
+        return f"{r['symbol']} has only one plotted observation in the {label}, {price_text(b)} on {when(last)}. There is no trend to measure."
+    change = f" ({(b/a-1)*100:+.2f}%)" if a>0 else ""
+    text = (f"{r['symbol']} · {label}, {when(first)} to {when(last)}. "
+            f"The plotted price moved from {price_text(a)} to {price_text(b)} {r['currency']}{change}.")
+    low,high = (op(points,key=lambda p:p[1]) for op in (min,max))
+    if low[1]==high[1]:
+        return text+" All sampled prices were equal."
+    text += f" The lowest sample was {price_text(low[1])} on {when(low[0])}, the highest {price_text(high[1])} on {when(high[0])}."
+    if low[1]>0 and r["currency"]!="%":
+        peak = points[0]
+        worst = 0
+        for point in points:
+            if point[1]>peak[1]:
+                peak = point
+            drop = point[1]/peak[1]-1
+            if drop<worst:
+                worst,start,end = drop,peak,point
+        if worst<-.00005:
+            text += f" The largest sampled drawdown was {worst:.2%} from {when(start[0])} to {when(end[0])}."
+            text += (" The price recovered that peak." if b>=start[1]
+                     else " The last sample is still below that peak.")
+    return text
+
+
 async def market_evidence(symbol,period):
     r = await chart(symbol,period)
-    if r.get("price") is None:
+    if r.get("price") is None or not r.get("points"):
         return None
     prices = [p for _,p in r["points"]]
     change = "unavailable" if r["change"] is None else f"{r['change']:+.2f}%"
     origin = "previous close" if period=="1d" else "first plotted close"
-    span = "5d daily" if r.get("daily") else period
-    text = (f"{r['name']} ({symbol}) · {price_text(r['price'])} {r['currency']} at {stamp(r['timestamp'])}. "
-            f"{change} vs {origin}. {r['session']}. "
-            f"{span} chart closes ranged from {price_text(min(prices))} to {price_text(max(prices))}.")
+    quote = (f"{r['name']} ({symbol}) · {price_text(r['price'])} {r['currency']} at {stamp(r['timestamp'])}. "
+             f"{change} vs {origin}. {r['session']}.")
     if r["stale"]:
-        text = "Cached quote. "+text
-    samples = [prices[round(i*(len(prices)-1)/4)] for i in range(5)]
+        quote = "Cached quote. "+quote
+    samples = [prices[i] for i in sorted({round(i*(len(prices)-1)/8) for i in range(9)})]
     trend = " → ".join(map(price_text,samples))
-    record = ref("Yahoo Finance · "+symbol,r["url"],text+" Quotes may be delayed. Chart samples: "+trend)
+    facts = chart_facts(r,"5d" if r.get("daily") else period)
+    record = ref("Yahoo Finance · "+symbol,r["url"],quote+" Quotes may be delayed. "+facts+" Chart samples: "+trend)
+    record["quote"] = quote
+    record["facts"] = facts
     record["chart"] = dict(r,period=period)
     return record
 
@@ -287,23 +335,37 @@ async def completion(client,payload,records,question):
     return body
 
 
-def chart_summary(cited):
-    rows=[]
-    for source in cited:
-        snap = source.get("chart")
-        if not snap:
-            continue
-        values = [v for _,v in snap["points"]]
-        a,b = values[0],values[-1]
-        move = "fell" if b<a else "rose" if b>a else "was flat"
-        low,high = min(values),max(values)
-        where = ""
-        if high>low:
-            ratio = (b-low)/(high-low)
-            where = " The last point was near the low." if ratio<=.15 else " The last point was near the high." if ratio>=.85 else ""
-        rows.append(f"{snap['symbol']} {move} over the displayed period, from {price_text(a)} to {price_text(b)} {snap['currency']}. "
-                    f"The plotted range was {price_text(low)} to {price_text(high)}.{where}")
-    return result("\n".join(rows),cited,"Chart analysis") if rows else None
+def evidence_only(text,evidence,message,route):
+    """Show calculations and relevant source text without implying model analysis."""
+    charts = [r for r in evidence if r.get("chart")]
+    other = [r for r in evidence if not r.get("chart")]
+    rows = [r["facts"] for r in charts]
+    refs = list(charts)
+    if other:
+        article = other[0].get("article")
+        terms = set(tokens(text.split("\nSelected headline:")[0]))
+        candidates = []
+        for r in other:
+            for sentence in re.split(r'(?<=[.!?])\s+(?=[A-Z“"])',r["text"]):
+                if not sentence.strip() or INJECTION.search(sentence):
+                    continue
+                score = 4*len(terms.intersection(tokens(sentence)))
+                score += 2*bool(re.search(r"\b(however|because|but|despite|although|instead|critics)\b",sentence,re.I))
+                score += bool(re.search(r"\d|according to|said",sentence))
+                candidates.append((score,sentence,r))
+        selected = []
+        for _,sentence,r in sorted(candidates,key=lambda c:-c[0]):
+            if sentence in selected or (r in refs and not article):
+                continue
+            selected.append(sentence)
+            if r not in refs:
+                refs.append(r)
+            if len(selected)==3:
+                break
+        if selected:
+            label = {"body":"Article excerpts","summary":"Publisher preview"}.get(article,"Source excerpts")
+            rows.append(label+"\n"+"\n".join("“"+s[:300]+("…" if len(s)>300 else "")+"”" for s in selected))
+    return dict(result("\n\n".join(rows) or message,refs or evidence[:5],route),evidenceOnly=True)
 
 
 class Response(BaseModel):
@@ -321,7 +383,9 @@ State uncertainty if records don't answer. You can explain general concepts and 
 assumptions without citations. Label interpretations as inference. Do not infer causation from
 headlines or prices. Do not invent quotes, news or figures. Avoid trading advice. Keep numbers and
 dates exactly as written. No numbered lists or inline citation markers. Return plain text
-in answer and integer source IDs in citations, as JSON."""
+in answer and integer source IDs in citations. Return exactly one JSON object,
+{"answer":"your answer","citations":[1,2]}. Use [] if there are no records.
+No Markdown fences, reasoning traces or extra fields."""
     article = bool(evidence and evidence[0].get("article"))
     if evidence and evidence[0].get("analyst"):
         prompt += """ These are public headlines about analyst actions. Summarize only explicit
@@ -343,17 +407,19 @@ Do not rely on earlier chats for factual support or imply you saw omitted text.
 Use concrete examples and named sources. Prefer qualitative explanations of the mechanism.
 Unless the question asks for figures, avoid digits, statistics, percentages and dates.
 Never put record numbers in the prose."""
-        if retry:
-            prompt += " Rewrite without any digits or numerical claims. Cite the supporting passages only in the citations array."
         if evidence[0]["article"]=="summary":
             prompt += """
 IMPORTANT: Only a publisher RSS description is available. Skip the close reading.
 Explain only what the preview establishes and a specific question the body would need
 to answer. Do not attribute a thesis, motive or framing to the writer."""
-    if evidence and all(r.get("chart") for r in evidence):
-        prompt += """ Describe the chart's shape in two or three conversational sentences.
-Use the actual price samples. Leave percentages and dates out of this interpretation.
-Never call a point an official close, or project what will happen next."""
+    if any(r.get("chart") for r in evidence):
+        prompt += """ Use the actual observed dates, sampled drawdown and recovery, and answer
+the specific question. Compare only overlapping histories. Distinguish intraday movement
+from change since previous close. Flag short histories, sparse samples and missing evidence.
+These are sampled prices, not total returns. Don't project future prices."""
+    if retry:
+        prompt += """ Your previous answer failed validation. Give a brief qualitative answer without
+digits. Return valid JSON with an answer string and citations containing only supporting record IDs."""
     payload = dict(model=MODEL,stream=False,think=False,format=Response.model_json_schema(),
         options=dict(num_ctx=8192,num_predict=750 if article else 550,temperature=.1),
         messages=[dict(role="system",content=prompt),dict(role="user",content=json.dumps(
@@ -362,37 +428,38 @@ Never call a point an official close, or project what will happen next."""
     try:
         async with httpx.AsyncClient(timeout=40 if cloud else 150,trust_env=False,verify=TLS) as client:
             raw = await completion(client,payload,records,text)
-        answer = Response.model_validate_json(raw)
-        if any(i<1 or i>len(evidence) for i in answer.citations):
-            raise ValueError()
-        cited = [evidence[i-1] for i in dict.fromkeys(answer.citations)]
-        if evidence and not cited:
-            return chart_summary(evidence) or result("I couldn't substantiate that from the retrieved records.",evidence[:3],"Evidence")
-        if cited:
-            if numbers(answer.answer)-numbers(" ".join(r["name"]+" "+r["text"] for r in cited)+" "+text):
-                if article and not retry:
-                    queue = OUT.get()
-                    if queue:
-                        await queue.put(("retry","Checking details against the article"))
-                    return await infer(text,context,evidence,retry=True)
-                return chart_summary(cited) or result("The model included a number I couldn't verify. Review these records.",cited,"Evidence")
-        return result(answer.answer,cited,CLOUD_MODEL if cloud else MODEL)
+        try:
+            raw = re.sub(r"^\s*```(?:json)?\s*|\s*```\s*$","",raw,flags=re.I)
+            answer = Response.model_validate_json(raw)
+            if not answer.answer.strip() or any(i<1 or i>len(evidence) for i in answer.citations):
+                raise ValueError()
+            cited = [evidence[i-1] for i in dict.fromkeys(answer.citations)]
+            if evidence and (not cited or numbers(answer.answer)-numbers(" ".join(
+                    r["name"]+" "+r["text"] for r in cited)+" "+text)):
+                raise ValueError()
+        except ValueError:
+            if not retry:
+                queue = OUT.get()
+                if queue:
+                    await queue.put(("retry","Checking the answer against the sources"))
+                return await infer(text,context,evidence,retry=True)
+            return evidence_only(text,evidence,"I couldn't verify the answer. Please rephrase the question.","Unverified answer")
+        return result(answer.answer,cited,cloud.model if cloud else MODEL)
     except GatewayDenied as exc:
-        logging.warning("Hosted assistant unavailable (403) reason=%s model=%s",exc,CLOUD_MODEL)
-        message = "AI Gateway denied access to the model. The ATLAS owner needs to check gateway access."
-        if evidence:
-            message += " You can still read the source excerpts below."
-        turn = chart_summary(evidence) or result(message,evidence[:5],"AI access denied")
+        logging.warning("Hosted assistant unavailable (403) reason=%s model=%s",exc,cloud.model if cloud else MODEL)
+        message = "The AI provider denied access. The ATLAS owner needs to check model access."
+        turn = evidence_only(text,evidence,message,"AI access denied")
         turn["gatewayIssue"] = str(exc)
         return turn
     except (httpx.HTTPError,ValueError,KeyError,TypeError) as exc:
+        if cloud and not cloud.token:
+            return evidence_only(text,evidence,"No cloud model is configured. Ask for a ticker price, a chart or a News Wire article to see the available records.","Assistant unavailable")
+        code = exc.response.status_code if isinstance(exc,httpx.HTTPStatusError) else None
         if cloud:
-            code = exc.response.status_code if isinstance(exc,httpx.HTTPStatusError) else None
             logging.warning("Hosted assistant unavailable (%s)",code or type(exc).__name__)
-            message = ("The hosted assistant is at its usage limit. Please try again later." if code in (402,429)
-                       else "The hosted assistant is temporarily unavailable. Please try again later.")
-            return chart_summary(evidence) or result(message,evidence[:5],"Assistant unavailable")
-        return chart_summary(evidence) or result("Qwen is unavailable or returned an invalid answer. Retrieved records are shown below.",evidence[:5],"Evidence")
+        message = ("The assistant is at its usage limit. Please try again later." if code in (402,429)
+                   else "The assistant is temporarily unavailable. Please try again later.")
+        return evidence_only(text,evidence,message,"Assistant unavailable")
 
 
 async def discuss(q,context):
@@ -417,10 +484,11 @@ async def discuss(q,context):
     if queue:
         await queue.put(("stage","Analyzing article passages" if lines else "Reading publisher preview"))
     answer = await infer(q.question+"\nSelected headline: "+item["title"],related,records)
-    if answer["route"] in ("AI access denied","Assistant unavailable"):
+    if answer.get("evidenceOnly"):
         answer["route"]+=" · "+item["publisher"]
     elif not lines:
-        answer["answer"]="I could only access the publisher’s RSS preview.\n\n"+answer["answer"]
+        if not OUT.get():
+            answer["answer"]="I could only access the publisher’s RSS preview.\n\n"+answer["answer"]
         answer["route"]="Preview only · "+item["publisher"]
     else:
         answer["route"]="Article analysis · "+item["publisher"]
@@ -429,19 +497,25 @@ async def discuss(q,context):
 
 
 async def respond(q,context):
-    if q.story:
-        return await discuss(q,context),q.symbol
     text = q.question.strip()
+    if q.story and not (re.search(r"\b(?:price chart|chart of|interpret .*chart|stock price)\b",text,re.I)
+                        and not re.search(r"\b(article|story|reporting|writer|author)\b",text,re.I)):
+        return await discuss(q,context),q.symbol
     previous = context[-1] if context else {}
     chosen = symbols(text)
     if q.symbol not in chosen and re.search(r"(?<!\w)"+re.escape(q.symbol)+r"(?!\w)",text):
         chosen.insert(0,q.symbol)
-    follow = bool(context and re.search(r"^(and|what about|how about|why|explain|compare that|how did (it|that)|what does (it|that)|what if|then)\b|\b(it|that|those|they|their|its|previous)\b",text,re.I))
+    requested = requested_period(text)
+    follow = bool(context and (requested and not chosen or re.search(
+        r"^(and|what about|how about|why|compare that|what if|then)\b|"
+        r"\b(it|that|those|they|their|its|previous|this|more detail|elaborate)\b",text,re.I)))
     symbol = next(iter(chosen),previous.get("symbol",q.symbol) if follow else q.symbol)
     if follow and re.fullmatch(r"(?:and|what about|how about)\s+(?:in\s+)?(?:fy\s*)?20\d\d[ ?.]*",text,re.I):
         year = re.search(r"20\d\d",text)[0]
         original = next((m["question"] for m in reversed(context) if not re.match(r"^(?:and|what about|how about)\s+(?:in\s+)?(?:fy\s*)?20\d\d",m["question"],re.I)),previous["question"])
         text = re.sub(r"20\d\d",year,original) if re.search(r"20\d\d",original) else original+" FY"+year
+    previous_period = previous.get("period") or requested_period(previous.get("question",""))
+    period = requested or (previous_period if follow else None) or q.period
     query = (previous.get("question","")+" "+text) if follow else text
     if follow and chosen and re.fullmatch(r"(?:and|what about|how about)\s+[\w. $-]+[?]?",text,re.I):
         before = previous.get("question","")
@@ -450,9 +524,17 @@ async def respond(q,context):
             replaced = re.sub(r"\b(?:"+re.escape(old)+"|"+re.escape(WATCH[old])+r")\b",chosen[0],before,flags=re.I)
             if replaced!=before:
                 text = replaced
-    price = bool(re.search(r"\b(quote|price|trading|traded|chart|stock|market[s]?|share[s]?|indices|index|watchlist|gainers|losers|ticker|trending)\b",query,re.I))
+    price = bool(re.search(r"\b(quote|prices?|trading|traded|charts?|stocks?|shares?|indices|index|watchlist|gainers|losers|ticker|trending|performance|perform(?:ed)?|returns?|drawdown|rallied|fell|rose|volatility|uptrend|downtrend|trend|global markets)\b",query,re.I))
     events = bool(re.search(r"\b(news|headline[s]?|geopolitic\w*|war|politic\w*|inflation|rates|econom\w*|events|happening|tariffs?|conflict|oil|fed)\b",query,re.I))
     annual = bool(re.search(r"\b(10-?[kq]|[86]-?k|20-f|fy\d*|filings?|sales|revenues?|margin[s]?|earnings|profit|income|annual|capital|expenses?|costs?|risk[s]?|quarter\w*|guidance|investments?|ai|growth|cash|debt|business)\b",query,re.I))
+    if requested and (not annual or re.search(r"\b(stock|price|chart|performance|returns?)\b",text,re.I)) and (chosen or not events):
+        price = True
+    if chosen and not (events or annual):
+        price = True
+    if follow and previous.get("period") and not (events or annual):
+        price = True
+    if not chosen and not requested and re.match(r"^(?:what (?:is|are)|define|explain) (?:a |an |the )?(?:stock|bond|market|price|index|interest rate|inflation|revenue|profit|earnings|volatility|drawdown|cash flow)\b",text,re.I) and not re.search(r"\b(of|for|today|latest|current|now|chart)\b",text,re.I):
+        price = annual = events = False
     label = category(text)
     years = re.findall(r"\b(?:fy\s*)?(20\d\d)\b",text,re.I)
     year = int(years[-1]) if years else None
@@ -486,13 +568,19 @@ async def respond(q,context):
         targets = chosen or [symbol]
         if re.search(r"watchlist|global markets|indices|gainers|losers",text,re.I):
             targets = list(WATCH)[:7] if re.search(r"global markets|indices",text,re.I) else list(WATCH)[7:]
-        prices = await asyncio.gather(*(market_evidence(t,q.period) for t in targets))
+        if period not in RANGES:
+            return result("That chart interval is unavailable. Choose 1D, 5D, 1M, 3M, 6M, a whole number of years up to 100, or MAX.",route="Chart range"),symbol
+        prices = await asyncio.gather(*(market_evidence(t,period) for t in targets))
         evidence.extend(p for p in prices if p)
-        if not events and not annual and not re.search(r"why|explain|interpret|infer|compare|trend|what if|meaning|gainers|losers",text,re.I):
-            return result("\n".join(p["text"] for p in evidence) or "No quote available for that ticker.",evidence,"Market data"),symbol
-    if events and not (price and "chart" in text.lower()):
+        # Only a literal quote request can skip reasoning. An incidental "stock"
+        # or "price" in a question must never short-circuit the model.
+        lookup = re.sub(r"(?<!\w)(?:"+"|".join(re.escape(n) for t in targets for n in (t,WATCH.get(t,t),LABELS.get(t,t)))+r")(?!\w)","",text,flags=re.I)
+        if not events and not annual and not requested and re.fullmatch(
+                r"(?:\s|[?.,$]|(?:what|is|the|stock|share|current|latest|live|now|right|quote|price|for|of|show|me|please)\b)+",lookup,re.I) and re.search(r"\b(quote|price)\b",text,re.I):
+            return result("\n".join(p["quote"] for p in evidence) or "No quote available for that ticker.",evidence,"Market data"),symbol
+    if events:
         evidence.extend(await headlines(text,symbol if drivers or macro_risk or chosen else None))
-    if annual or (chosen and not events and not price):
+    if annual and not (price and re.search(r"\b(chart|price|stock)\b",text,re.I) and not re.search(r"\b(earnings|revenue|filings?|10-?k)\b",text,re.I)):
         direct = label and len(years)<=1 and re.search(r"revenues?|sales",text,re.I) and not re.search(r"growth|why|compare|change|quarter|margin",text,re.I)
         for t in (chosen or [symbol])[:3]:
             refs,answer = await filing_evidence(t,query if follow and not years else text,year,label if direct and t=="GOOGL" else None)
@@ -579,7 +667,12 @@ def stream_response(q,context,*,folder=None,gateway=None):
                     break
                 else:
                     _,answer,symbol = item
+                    primary = next((r["chart"] for r in answer["refs"] if r.get("chart")),None)
+                    if primary:
+                        answer["period"] = primary["period"]
                     final = answer["answer"]
+                    if answer.get("evidenceOnly"):
+                        yield event(stage="Source data only" if answer["refs"] else "AI offline")
                     if not final.startswith(sent):
                         sent = ""
                         yield event(reset=True)

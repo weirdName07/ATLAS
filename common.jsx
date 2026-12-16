@@ -12,7 +12,7 @@ const priceFmt=v=>fmt(v,v!=null&&Math.abs(v)<10?5:2)
 const date=(ts,full=false)=>ts?new Date(ts*1000).toLocaleString("en-GB",{...(full?{month:"short",day:"2-digit"}:{}),hour:"2-digit",minute:"2-digit"}):"—"
 const pct=n=>n==null?"—":(n>0?"+":"")+fmt(n)+"%"
 const color=n=>n==null?"":n<0?"down":"up"
-const periods=["1d","5d","1mo","3mo","6mo","1y","5y","max"]
+const periods=["1d","5d","1mo","3mo","6mo","1y","5y","10y","max"]
 const companies={MSFT:"Microsoft",GOOGL:"Alphabet",AAPL:"Apple"}
 const metrics={revenue:"Revenue",operating:"Operating income",net:"Net income",margin:"Operating margin",growth:"Revenue growth"}
 const amount=(r,k)=>r[k]==null?"—":typeof r[k]==="string"?r[k]+"%":"$"+fmt(r[k]/1e9)+"B"

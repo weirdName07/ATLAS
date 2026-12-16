@@ -9,7 +9,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from chat import Ask, stream_response
-from gateway import Gateway, MODEL
+from gateway import Gateway
 
 import feeds
 
@@ -24,8 +24,10 @@ for path, handler in {
 
 
 @app.get("/api/status")
-def status(request: Request):
-    return {"mode":"hosted", "model":MODEL, "online":bool(Gateway.for_request(request).token),
+def status():
+    gateway = Gateway()
+    return {"mode":"hosted", "model":gateway.model if gateway.token else None,
+            "provider":gateway.provider if gateway.token else None, "online":bool(gateway.token),
             "revision":os.getenv("VERCEL_GIT_COMMIT_SHA","")[:12]}
 
 
@@ -34,6 +36,7 @@ class PastTurn(BaseModel):
     question: str = Field(max_length=900)
     answer: str = Field(max_length=600)
     symbol: str
+    period: str | None = None
     story: str | None = Field(None,pattern=r"^[a-f0-9]{64}$")
 
     @field_validator("symbol")
@@ -70,8 +73,9 @@ async def assistant(request: Request, q: HostedQuestion):
     if len(calls)>=12:
         raise HTTPException(429,"Please wait a minute and try again.")
     calls.append(now)
-    context = [dict(question=m.question,answer=m.answer,symbol=m.symbol,story={"id":m.story}) for m in q.history]
-    return stream_response(q,context,gateway=Gateway.for_request(request))
+    context = [dict(question=m.question,answer=m.answer,symbol=m.symbol,story={"id":m.story},
+                    period=m.period if m.period in feeds.RANGES else None) for m in q.history]
+    return stream_response(q,context,gateway=Gateway())
 
 
 @app.middleware("http")

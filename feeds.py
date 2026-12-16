@@ -37,6 +37,7 @@ WATCH = {
     "BHP.AX":"BHP","RY.TO":"Royal Bank of Canada",
 }
 RANGES = {"1d":"5m","5d":"30m","1mo":"1d","3mo":"1d","6mo":"1d","1y":"1d","5y":"1wk","max":"1mo"}
+RANGES.update({f"{years}y":"1mo" for years in range(2,101) if years!=5})
 CACHE = {}
 LOCKS = {}
 SEC = asyncio.Lock()
@@ -79,6 +80,24 @@ def valid(symbol):
 async def chart(symbol,period="1d"):
     if not valid(symbol) or period not in RANGES:
         raise HTTPException(422,"Use a valid exchange ticker and chart range.")
+    # Arbitrary year counts aren't supported by every exchange. Slice the same
+    # cached MAX history for chat, the chart and comparisons, without mutating it.
+    if period.endswith("y") and RANGES[period]=="1mo":
+        full = await chart(symbol,"max")
+        if not full.get("points"):
+            return full
+        last = datetime.fromtimestamp(full["points"][-1][0],timezone.utc).date()
+        year = last.year-int(period[:-1])
+        try:
+            start = last.replace(year=year)
+        except ValueError:  # leap day
+            start = last.replace(year=year,day=28)
+        cutoff = datetime(start.year,start.month,start.day,tzinfo=timezone.utc).timestamp()
+        points = [p for p in full["points"] if p[0]>=cutoff]
+        base = points[0][1]
+        return dict(full,points=points,candles=[c for c in full["candles"] if c[0]>=cutoff],
+                    annotations=[e for e in full["annotations"] if e["time"]>=cutoff],
+                    change=round((full["price"]/base-1)*100,2) if base else None)
     async def load():
         path = f"/v8/finance/chart/{quote(symbol)}?range={period}&interval={RANGES[period]}&events=div%2Csplits"
         try:

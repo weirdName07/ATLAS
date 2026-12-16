@@ -23,7 +23,8 @@ export async function browserRecord(path,opts={}){
 
 export function hostedQuestion(question,symbol,period,story,previous){
   return {question,symbol,period,story:story?.id,history:previous.slice(-4).map(t=>({
-    question:t.question,answer:t.answer.slice(0,600),symbol:t.symbol,story:t.story?.id
+    question:t.question,answer:t.answer.slice(0,600),symbol:t.symbol,story:t.story?.id,
+    period:t.period??t.refs?.find(r=>r.chart)?.chart.period
   }))}
 }
 

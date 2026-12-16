@@ -5,7 +5,7 @@ import {sma,rsi,macd,relative,align,clusterEvents} from "./study.mjs"
 
 const ink=["#5ba6ff","#c69aff","#f6c562"],teal="#32d5a1",red="#fa6977"
 const label=p=>p.toUpperCase().replace("MO","M")
-const day=(ts,period)=>["1d","5d"].includes(period)?date(ts,period==="5d"):new Date(ts*1000).toLocaleDateString("en-GB",{month:"short",...(period==="5y"||period==="max"?{year:"2-digit"}:{day:"numeric"})})
+const day=(ts,period)=>["1d","5d"].includes(period)?date(ts,period==="5d"):new Date(ts*1000).toLocaleDateString("en-GB",{month:"short",...(period.endsWith("y")||period==="max"?{year:"2-digit"}:{day:"numeric"})})
 function path(values,x,y){
   return values.map((v,i)=>v==null?"":(values[i-1]==null?"M":"L")+x(i)+","+y(v)).join("")
 }
@@ -131,7 +131,7 @@ export default function MarketChart({symbol,period,range,stock,failed,snapshot,c
       {menu==="compare"&&<form onSubmit={e=>{e.preventDefault();const t=query.trim().toUpperCase();if(t&&t!==symbol&&!peers.includes(t)){add([...peers,t].slice(-2));input("");toggle("")}}}>
         <input autoFocus required maxLength={19} value={query} onChange={e=>input(e.target.value)} placeholder="Ticker, e.g. ^GSPC"/><button>Add ticker</button></form>}
     </div>}
-    <div className="chartTop"><div className="switch">{periods.map(p=><button key={p} aria-pressed={period===p} onClick={()=>range(p)}>{label(p)}</button>)}</div>
+    <div className="chartTop"><div className="switch">{(periods.includes(period)?periods:[...periods,period]).map(p=><button key={p} aria-pressed={period===p} onClick={()=>range(p)}>{label(p)}</button>)}</div>
       <button disabled={!!others.length} title="Change chart type" onClick={()=>change(type==="Candles"?"Line":"Candles")}>{type==="Candles"&&!others.length?<ChartCandlestick/>:<ChartLine/>}{others.length?"Relative":type}</button></div>
     {!snapshot&&peers.length>0&&<div className="peerChips">{peers.map((t,i)=><button key={t} onClick={()=>add(peers.filter(v=>v!==t))}>{t} {([first,second][i].data?.stale||[first,second][i].error)?"unavailable":""}<X/></button>)}<small>Each series starts at 0%</small></div>}
     {tool&&<button className="accent" onClick={()=>pencil("")}>{tool} · {tool==="Trendline"?"pick two points":"pick a level"} <X/></button>}

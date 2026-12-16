@@ -57,6 +57,7 @@ import {readChatStream} from "./chatStream.mjs"
     assert.ok(html.includes(name),name)
   }
   assert.ok(!html.includes('type="file"'))
+  assert.match(html,/>10Y</)
   const citation=renderToStaticMarkup(React.createElement(Citations,{refs:[{name:"Quote",chart:{symbol:"GC=F",points:[[1,100],[2,105]],change:5}}]}))
   assert.match(citation,/Show GC=F findings on chart/)
   assert.match(citation,/spark up/)
@@ -76,6 +77,7 @@ import {readChatStream} from "./chatStream.mjs"
   assert.match(chart,/Dividend/)
   assert.match(chart,/<rect/)
   assert.doesNotMatch(chart,/NaN|Infinity/)
+  assert.match(renderToStaticMarkup(React.createElement(Chart,{stock,period:"17y",symbol:"MSFT"})),/aria-pressed="true">17Y/)
   assert.equal(rankStory({title:"Gold jumps"},"GC=F").tag,"GC=F")
   assert.equal(rankStory({title:"Central bank reviews inflation"},"GC=F").tag,"Macro")
   globalThis.localStorage={getItem:()=>JSON.stringify({MSFT:"2",SAP:"3"})}
@@ -96,7 +98,9 @@ import {readChatStream} from "./chatStream.mjs"
   assert.equal((await browserRecord("chats")).length,2)
   assert.equal((await browserRecord("chats/first")).length,6)
   assert.equal((await browserRecord("chats/edited")).length,2)
+  turns.at(-1).refs[0].chart.period="17y"
   const next=hostedQuestion("What changed?","MSFT","3mo",null,turns)
+  assert.equal(next.history.at(-1).period,"17y")
   assert.equal(next.history.length,4)
   assert.equal(next.history[0].question,"Question 2")
   assert.equal(next.history[0].answer.length,600)

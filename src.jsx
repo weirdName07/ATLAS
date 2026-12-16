@@ -96,7 +96,10 @@ function Conversation({symbol,period,status,draft,write,highlight,story,attach,s
         body:JSON.stringify(payload)})
       if(response.status===429){fail("Please wait a minute before sending another question.");write(question);return}
       if(!response.ok)throw Error()
-      const turn=await readChatStream(response.body,{signal:controller.current.signal,update,progress})
+      const stream={signal:controller.current.signal,update,progress}
+      const turn=await readChatStream(response.body,stream)
+      stream.signal.throwIfAborted()
+      if(story&&!turn.story&&turn.period)attach(null)
       const revision=editing!==null
       const chat=hosted?(revision||!id?crypto.randomUUID():id):turn.chat
       const turns=[...previous,{...turn,chat}]
@@ -134,22 +137,22 @@ function Conversation({symbol,period,status,draft,write,highlight,story,attach,s
       {log.slice(0,busy&&editing!==null?editing:log.length).map((turn,j)=><div key={id+"-"+j} className="turn">
         <div className="prompt"><button aria-label="Edit prompt" title="Edit prompt" disabled={!!busy} onClick={()=>{edit(j);attach(turn.story??null);write(turn.question);input.current?.focus()}}><Pencil/></button><div className="question">{turn.question}</div></div>
         {turn.story&&<a className="article-title" target="_blank" rel="noreferrer" href={turn.story.url}>{turn.story.title}<ArrowUpRight/></a>}
-        <small>{turn.route}</small>
+        <small>{turn.route}{turn.evidenceOnly&&turn.refs.length?" · Source data only":""}</small>
         <p className={turn.answer.length>620&&!full[j]?"clip":""}>{turn.answer}</p>
         <div className="answerActions">{turn.answer.length>620&&<button onClick={()=>reveal({...full,[j]:!full[j]})}>{full[j]?"Less":"Expand answer"}</button>}
         <button onClick={()=>saveInsight(turn)}><NotebookPen/>Save to notes</button></div>
         <Citations refs={turn.refs} highlight={highlight}/>
         {j===log.length-1&&!busy&&<div className="follow">{(turn.story?["What evidence is missing?","Whose view is absent?"]:["What could change that?","Explain the risks for "+turn.symbol]).map(t=><button key={t} onClick={()=>{write(t);input.current?.focus()}}>{t}</button>)}</div>}
       </div>)}
-      {busy&&<div className="turn"><div className="question">{busy}</div>{partial?<><small>Draft · checking citations</small><p className="writing">{partial}</p></>:<small className="writing">{stage}</small>}</div>}
+      {busy&&<div className="turn"><div className="question">{busy}</div>{partial?<><small>{stage}</small><p className="writing">{partial}</p></>:<small className="writing">{stage}</small>}</div>}
       {error&&<small>{error}</small>}<div ref={bottom}/>
     </div>
     <div className="composer">
-      {hosted&&<small className="cloudNotice">Chat uses cloud AI. History and notes are saved in this browser.</small>}
+      {hosted&&<small className="cloudNotice">{status?.provider?"Chat uses Groq AI.":status?"Cloud AI offline. Quotes, charts and source excerpts available.":"Checking cloud AI…"} History stays in this browser.</small>}
       {editing!==null&&<div className="editing">Edit · saves as a new chat<button disabled={!!busy} onClick={()=>{edit(null);attach(log.at(-1)?.story??null);write("")}}><X/>Cancel</button></div>}
       {story&&<div className="article-focus"><div><small>{story.publisher} · Follow-ups use this story</small><a href={story.url} target="_blank" rel="noreferrer">{story.title}</a></div><button aria-label="Detach story" title="Detach story" onClick={()=>{attach(null);if(draft===articlePrompt)write("")}}><X/></button></div>}
       <textarea ref={input} readOnly={!!busy} aria-label="Ask Atlas" maxLength={900} placeholder="Ask Atlas a question…" value={draft} onChange={e=>write(e.target.value)} onKeyDown={e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();submit(draft)}}}/>
-      <div><span>{symbol} · {period.toUpperCase()}</span><small>{status?.online?(hosted?"Qwen 3.5 Flash":"Qwen 3.5"):"Offline"}</small>
+      <div><span>{symbol} · {period.toUpperCase()}</span><small>{status?.online?status.model?.split("/").at(-1):"Data only"}</small>
       {busy?<button aria-label="Stop" onClick={()=>controller.current.abort()}><Square/></button>:<button aria-label="Send" disabled={!draft.trim()} onClick={()=>submit(draft)}><ArrowUp/></button>}</div>
     </div>
   </Box>
