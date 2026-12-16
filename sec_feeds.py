@@ -8,6 +8,7 @@ from starlette.concurrency import run_in_threadpool
 
 from feed_cache import cached
 from finance import COMPANIES
+from global_statements import global_statements
 from sources import get, valid
 from statements import build_statements
 
@@ -31,9 +32,17 @@ async def statements(t):
 
 @router.get("/statements")
 async def financials(symbol:str=""):
+    if symbol:
+        symbol = symbol.upper()
+        if not valid(symbol) or symbol.startswith("^") or "=" in symbol:
+            raise HTTPException(422,"Enter a company ticker.")
+        # Exchange-qualified symbols refer to a particular listing, not a US namesake.
+        records = {} if "." in symbol else await statements(symbol)
+        if not records.get("rows") and not records.get("quarters"):
+            records = await global_statements(symbol)
+        return {symbol:records}
+    # The offline research comparison still uses its curated US reference set.
     tickers=list(COMPANIES)
-    if symbol and valid(symbol) and symbol not in tickers:
-        tickers.append(symbol)
     return dict(zip(tickers,await asyncio.gather(*(statements(t) for t in tickers))))
 
 

@@ -4,7 +4,7 @@
       <stop stop-color="#fff1be"/><stop offset=".55" stop-color="#ffb454"/><stop offset="1" stop-color="#ff8934"/>
     </linearGradient>
   </defs>
-  <rect width="40" height="40" rx="10" fill="#101927"/>
+  <rect width="40" height="40" rx="10" fill="#191919"/>
   <path fill="#e77028" d="M20 5l16 28h-8L16 12z"/>
   <path fill="url(#peak)" d="M4 33 20 5l4 7-12 21z"/>
   <path fill="#ffce80" d="m16 33 6-11 6 11-6-3z"/>

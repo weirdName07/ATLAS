@@ -13,7 +13,6 @@ const date=(ts,full=false)=>ts?new Date(ts*1000).toLocaleString("en-GB",{...(ful
 const pct=n=>n==null?"—":(n>0?"+":"")+fmt(n)+"%"
 const color=n=>n==null?"":n<0?"down":"up"
 const periods=["1d","5d","1mo","3mo","6mo","1y","5y","10y","max"]
-const companies={MSFT:"Microsoft",GOOGL:"Alphabet",AAPL:"Apple"}
 
 function useFeed(path,ms,initial=null){
   const [state,set]=useState({path,data:initial,loading:!!path}),[version,retry]=useState(0)
@@ -45,13 +44,13 @@ function Line({points=[],green=true,large=false,hover}){
   return <svg aria-hidden="true" className={(large?"graph ":"spark ")+(green?"up":"down")} viewBox="0 0 100 100" preserveAspectRatio="none">
     {large&&<><defs><linearGradient id="wash" x2="0" y2="1"><stop stopColor="currentColor" stopOpacity=".25"/><stop offset="1" stopColor="currentColor" stopOpacity=".01"/></linearGradient></defs>
       <path d={path+"L100 100H0Z"} fill="url(#wash)"/>
-      {hover!=null&&<path d={"M"+x(hover)+" 0v100"} stroke="#a8bacb" vectorEffect="non-scaling-stroke" strokeDasharray="3 4"/>}</>}
+      {hover!=null&&<path d={"M"+x(hover)+" 0v100"} stroke="#adadaf" vectorEffect="non-scaling-stroke" strokeDasharray="3 4"/>}</>}
     <path d={path} stroke="currentColor" strokeWidth={large?2:1.5} fill="none" vectorEffect="non-scaling-stroke"/>
   </svg>
 }
 
 
-export {api,fmt,priceFmt,date,pct,color,periods,companies,useFeed,Line}
+export {api,fmt,priceFmt,date,pct,color,periods,useFeed,Line}
 export const compact=n=>n==null?"—":new Intl.NumberFormat("en-US",{notation:"compact",maximumFractionDigits:2}).format(n)
 export function useStored(key,start){
   const [value,set]=useState(()=>{try{return JSON.parse(localStorage.getItem(key))??start}catch{return start}})

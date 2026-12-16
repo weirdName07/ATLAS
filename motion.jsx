@@ -19,6 +19,12 @@ export function Glide({as:Tag="div",className="",children,...props}){
       Object.assign(bar.style,{left:x+"px",right:(root.clientWidth-x-active.offsetWidth)+"px",top:y+"px",height:active.offsetHeight+"px"})
     }
     place()
+    const active=root.querySelector("button[aria-pressed=true]")
+    if(active&&root.scrollWidth>root.clientWidth){
+      const right=active.offsetLeft+active.offsetWidth
+      if(active.offsetLeft<root.scrollLeft)root.scrollLeft=Math.max(0,active.offsetLeft-6)
+      else if(right>root.scrollLeft+root.clientWidth)root.scrollLeft=right-root.clientWidth+6
+    }
     const observer=new ResizeObserver(place)
     observer.observe(root)
     for(const button of root.querySelectorAll("button"))observer.observe(button)
@@ -116,11 +122,11 @@ export function GlassMenu({anchor,close,children,className="",...props}){
   function slide(e){
     const item=e.target.closest("button,label")
     if(!className||!item||item.disabled||item.closest(".row"))return
-    const bubble=ref.current.firstElementChild
+    const bubble=e.currentTarget.firstElementChild
     Object.assign(bubble.style,{opacity:1,transform:"translate("+item.offsetLeft+"px,"+item.offsetTop+"px)",width:item.offsetWidth+"px",height:item.offsetHeight+"px"})
   }
   return createPortal(<div ref={ref} {...props} className={"glassMenu "+className}
-    onFocus={slide} onPointerMove={slide} onPointerLeave={()=>{if(className)ref.current.firstElementChild.style.opacity=0}}>
+    onFocus={slide} onPointerMove={slide} onPointerLeave={e=>{if(className)e.currentTarget.firstElementChild.style.opacity=0}}>
     {className&&<span aria-hidden="true" className="bubble"/>}{children}</div>,document.body)
 }
 

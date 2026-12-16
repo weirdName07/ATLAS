@@ -88,12 +88,17 @@ import {mergeQuote,readQuote,tickTime,subscribeQuotes} from "./quotes.mjs"
   console.log("Live, batched, reset, cancelled and incomplete chat stream checks passed.")
 }
 {
-  const bundle=await build({stdin:{contents:'export * from "./src.jsx"; export {default as Chart} from "./Chart.jsx"; export {rankStory} from "./News.jsx"; export {Citations} from "./Conversation.jsx"; export {Positions} from "./Markets.jsx"',resolveDir:process.cwd()},platform:"node",format:"cjs",bundle:true,write:false,
+  const bundle=await build({stdin:{contents:'export * from "./src.jsx"; export {default as Chart} from "./Chart.jsx"; export {rankStory} from "./News.jsx"; export {isCompany} from "./IssuerPicker.jsx"; export {Citations} from "./Conversation.jsx"; export {Positions} from "./Markets.jsx"',resolveDir:process.cwd()},platform:"node",format:"cjs",bundle:true,write:false,
     loader:{".css":"empty"},external:["react","react-dom","lucide-react"]})
   const mod={exports:{}}
   new Function("require","module",bundle.outputFiles[0].text)(createRequire(import.meta.url),mod)
   const {App,Citations,Positions,Chart,rankStory}=mod.exports
+  for(const t of ["TCS.NS","NVDA","7203.T","0700.HK","BRK-B"])assert.ok(mod.exports.isCompany(t))
+  for(const t of ["^GSPC","GC=F","BTC-USD"])assert.ok(!mod.exports.isCompany(t))
+  assert.ok(!mod.exports.isCompany("SPY","ETF"))
   const html=renderToStaticMarkup(React.createElement(App))
+  assert.match(html,/aria-label="Issuer"/)
+  assert.match(html,/>Companies</)
   for(const marker of ["glidePill","glassTrigger","sk-tape","sk-market","sk-news","sk-table","sk-chart","liquidStar","globalSearch"]){
     assert.ok(html.includes(marker),marker)
   }

@@ -62,10 +62,10 @@ export default function Plot({stock,period,studies,type,others,tool,setTool,anno
     <div ref={ref} className="canvas" onPointerMove={e=>move(coord(e))} onPointerLeave={()=>move(null)} onClick={draw}>
       <svg width="100%" height="100%">
         {Array.from({length:5},(_,i)=>{const p=ceil-(ceil-floor)*i/4;return <g key={i}>
-          <path d={"M8 "+y(p)+"h"+w} stroke="#253140" strokeDasharray="3 4"/>
+          <path d={"M8 "+y(p)+"h"+w} stroke="#393939" strokeDasharray="3 4"/>
           <text x={w+15} y={y(p)+4}>{val(p)}</text></g>})}
         {Array.from({length:width<490?3:5},(_,i)=>{const k=Math.round(i*(n-1)/(width<490?2:4));return <g key={i}>
-          <path d={"M"+x(k)+" 6V"+h} stroke="#202b39"/>
+          <path d={"M"+x(k)+" 6V"+h} stroke="#303030"/>
           <text x={x(k)} y={h+18} textAnchor={i===0?"start":k===n-1?"end":"middle"}>{day(points[k][0],stock.daily?"1mo":period)}</text></g>})}
         {volume&&bars.map((bar,i)=>bar?.[5]>0?<rect key={i} x={x(i)-thick/2} width={thick} y={base+slot*.63*(1-bar[5]/volMax)} height={slot*.63*bar[5]/volMax} fill={bar[4]>=bar[1]?teal:red} opacity=".4"/>:null)}
         {candles?bars.map((bar,i)=>{
@@ -80,8 +80,8 @@ export default function Plot({stock,period,studies,type,others,tool,setTool,anno
           const b=key==="RSI"?[]:osc.signal
           const vals=[0,...a,...b].filter(Number.isFinite),mx=key==="RSI"?100:Math.max(...vals),mn=Math.min(...vals)
           const offset=h-slot*(extra.length-j),pos=v=>offset+6+(mx-v)/(mx-mn||1)*(slot-12)
-          return <g key={key}><path stroke="#293341" d={"M8 "+offset+"h"+w}/>
-            {(key==="RSI"?[30,70]:[0]).map(p=><path key={p} d={"M8 "+pos(p)+"h"+w} stroke="#3e4959" strokeDasharray="3 3"/>)}
+          return <g key={key}><path stroke="#383838" d={"M8 "+offset+"h"+w}/>
+            {(key==="RSI"?[30,70]:[0]).map(p=><path key={p} d={"M8 "+pos(p)+"h"+w} stroke="#525252" strokeDasharray="3 3"/>)}
             <path d={path(a,x,pos)} stroke="#b8a1ff" fill="none" strokeWidth="1.5"/>
             <path d={path(b,x,pos)} stroke="#ffb858" fill="none" strokeWidth="1.5"/>
             <text x="11" y={offset+13}>{key} {a[current]==null?"· insufficient bars":fmt(a[current],3)} {b[current]!=null?" / "+fmt(b[current],3):""}</text></g>
@@ -99,7 +99,7 @@ export default function Plot({stock,period,studies,type,others,tool,setTool,anno
         })}
         {anchor&&pointer&&<line x1={x(anchor.i)} y1={y(anchor.v)} x2={x(pointer.i)} y2={y(pointer.v)} stroke="#ffbd65"/>}
         {snapshot&&!compare&&[all.indexOf(Math.max(...all)),all.indexOf(Math.min(...all)),n-1].map((k,i)=><g key={i}><circle cx={x(k)} cy={y(all[k])} r="5" fill="#ffb657"/><text x={x(k)} y={y(all[k])+(i===1?-10:14)} textAnchor={k>n/2?"end":"start"}>{["High","Low","Last"][i]} {val(all[k])}</text></g>)}
-        {pointer&&<path stroke="#a0aec0" strokeDasharray="3 3" d={"M"+x(current)+" 4V"+h+"M8 "+y(pointer.v)+"h"+w}/>}
+        {pointer&&<path stroke="#aaa" strokeDasharray="3 3" d={"M"+x(current)+" 4V"+h+"M8 "+y(pointer.v)+"h"+w}/>}
         <rect x={w+10} y={y(series[0].at(-1))-9} width="70" height="18" rx="3" fill="#174f46"/><text x={w+13} y={y(series[0].at(-1))+4} style={{fill:"#abffe1"}}>{val(series[0].at(-1))}</text>
       </svg>
     </div>

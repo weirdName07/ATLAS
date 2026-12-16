@@ -1,8 +1,7 @@
 /* Instrument surfaces */
-:root{--accent:#feb258;--bg:#111720;--line:#29323c}
-header{background:linear-gradient(180deg,#191f28,#10151c);box-shadow:inset 0 -1px #0008}
+header{background:linear-gradient(180deg,var(--control),var(--bg));box-shadow:inset 0 -1px #0008}
 
-.bar{background:linear-gradient(#202936,#19212c);box-shadow:inset 0 1px #ffffff0c,0 2px 3px #0002}
+.bar{background:linear-gradient(var(--control),var(--raised));box-shadow:inset 0 1px #ffffff0c,0 2px 3px #0002}
 .box{border-radius:4px;box-shadow:0 3px 6px #0004,inset 0 0 1px #ffffff25}
 
 .matches{max-height:55vh;overflow:auto}
@@ -18,13 +17,13 @@ header{background:linear-gradient(180deg,#191f28,#10151c);box-shadow:inset 0 -1p
 .markets select{width:clamp(94px,10vw,160px);max-width:none}
 .markets .bar{gap:4px;padding-inline:8px}
 .stock{padding-inline:9px}
-.stock[aria-pressed=true]{background:linear-gradient(100deg,#392b1f,#191c21)}
+.stock[aria-pressed=true]{background:linear-gradient(100deg,#392b1f,var(--raised))}
 .stock>div{min-width:0}
 .stock b{display:block;overflow:hidden;text-overflow:ellipsis}
 .stock code{font-size:11px}
 .pin{position:absolute;pointer-events:none;width:9px;height:9px;z-index:2;transform:translate(-50%,-50%);background:var(--accent);border-radius:50%;box-shadow:0 0 0 4px #ffad4533,0 0 15px #ffaa4577;border:1px solid #241702}
 .pin b{white-space:nowrap;position:absolute;padding:3px 6px;font:11px var(--mono);background:#352716;color:#ffc473;border:1px solid #9e7037;border-radius:4px}
-.sample{position:absolute;border-radius:50%;width:7px;height:7px;transform:translate(-50%,-50%);background:#fff;border:1px solid #18202c;pointer-events:none;z-index:2}
+.sample{position:absolute;border-radius:50%;width:7px;height:7px;transform:translate(-50%,-50%);background:#fff;border:1px solid var(--raised);pointer-events:none;z-index:2}
 .pin.left b{right:6px}.pin.right b{left:6px}.pin.above b{bottom:10px}.pin.below b{top:10px}
 .restore,.citation button{color:var(--accent);font-size:12px}
 .restore{position:absolute;right:12px;bottom:4px}
@@ -33,7 +32,7 @@ header{background:linear-gradient(180deg,#191f28,#10151c);box-shadow:inset 0 -1p
 .welcome{text-align:center;margin-top:9%}
 .welcome h3{font-size:18px;font-weight:560;letter-spacing:-.3px}
 .welcome p{font:11px var(--mono)}
-.welcome button{background:linear-gradient(120deg,#19212b,#151c26);box-shadow:inset 0 1px #ffffff08,0 2px 3px #0002;border-radius:4px}
+.welcome button{background:linear-gradient(120deg,var(--raised),var(--raised));box-shadow:inset 0 1px #ffffff08,0 2px 3px #0002;border-radius:4px}
 .welcome button:hover{border-color:#8f6b3d;background:#252322}
 .prompt{display:flex;justify-content:flex-end;align-items:center;gap:8px;margin-bottom:16px}
 .prompt .question{margin:0;overflow-wrap:anywhere;min-width:0}
@@ -48,7 +47,7 @@ header{background:linear-gradient(180deg,#191f28,#10151c);box-shadow:inset 0 -1p
 .writing:after{content:"";display:inline-block;height:1em;width:5px;margin-left:4px;vertical-align:middle;background:var(--accent);animation:blink 1s steps(2) infinite}
 @keyframes blink{50%{opacity:0}}
 .story>div{flex-wrap:wrap;gap:5px}
-@media(max-width:1280px){.markets .bar>svg{display:none}.markets select{width:112px}.stock .spark{max-width:42px}}
+@media(max-width:1280px){.markets select{width:112px}.stock .spark{max-width:42px}}
 @media(max-width:960px){.breadth{gap:7px}.bars{display:none}.find{flex:1}}
 @media(max-width:680px){.breadth{display:none}.pin b{font-size:9px}.markets select{width:130px}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
