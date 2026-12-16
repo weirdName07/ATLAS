@@ -1,3 +1,4 @@
+import asyncio
 import json
 import os
 import unittest
@@ -12,6 +13,49 @@ from gateway import MODEL, URL
 
 def events(response):
     return [json.loads(line[6:]) for line in response.text.splitlines() if line.startswith("data: ")]
+
+
+class StreamingTests(unittest.IsolatedAsyncioTestCase):
+    async def test_first_delta_reaches_asgi_before_gateway_finishes(self):
+        # TestClient collects the complete body. Drive ASGI directly and make
+        # upstream completion depend on actually receiving the first delta.
+        first=asyncio.Event()
+        received=[]
+        async def chunks(*args):
+            yield '{"answer":"Streaming '
+            await first.wait()
+            yield 'now.","citations":[]}'
+
+        body=json.dumps({"question":"Explain diversification"}).encode()
+        scope={"type":"http","asgi":{"version":"3.0","spec_version":"2.4"},"http_version":"1.1",
+               "method":"POST","scheme":"https","path":"/api/public","raw_path":b"/api/public",
+               "query_string":b"endpoint=chat/stream","client":("test",1234),"server":("example.org",443),
+               "headers":[(b"host",b"example.org"),(b"content-type",b"application/json")]}
+        delivered=False
+        async def receive():
+            nonlocal delivered
+            if delivered:
+                await asyncio.Event().wait()
+            delivered=True
+            return {"type":"http.request","body":body,"more_body":False}
+        async def send(message):
+            if message["type"]=="http.response.start":
+                headers=dict(message["headers"])
+                self.assertIn(b"no-transform",headers[b"cache-control"])
+                self.assertIn(b"text/event-stream",headers[b"content-type"])
+                self.assertNotIn(b"content-length",headers)
+            for line in message.get("body",b"").splitlines():
+                if line.startswith(b"data: "):
+                    item=json.loads(line[6:])
+                    received.append(item)
+                    if item.get("delta")=="Streaming ":
+                        self.assertTrue(message["more_body"])
+                        first.set()
+
+        with patch("gateway.Gateway.chunks",chunks):
+            await asyncio.wait_for(app(scope,receive,send),timeout=5)
+        self.assertTrue(first.is_set())
+        self.assertEqual(received[-1]["turn"]["answer"],"Streaming now.")
 
 
 class DeploymentTests(unittest.TestCase):
@@ -76,6 +120,29 @@ class DeploymentTests(unittest.TestCase):
             self.assertEqual(c.post("/api/chat/stream",json={**body,**bad}).status_code,422)
         self.assertEqual(c.post("/api/chat/stream",json=body,headers={"Sec-Fetch-Site":"cross-site"}).status_code,403)
         self.assertEqual(c.post("/api/chat/stream",json={"question":"a"*33000}).status_code,413)
+
+    def test_gateway_denial_is_classified_without_logging_provider_content(self):
+        client=httpx.AsyncClient
+        for data,reason in [
+            ({"type":"customer_verification_required"},"customer_verification_required"),
+            ({"message":"Model is outside the free tier."},"free_tier_model"),
+            ({"message":"Blocked by team restrictions"},"team_restriction"),
+            ({"type":"access_denied","message":"Forbidden"},"access_denied"),
+            (None,"access_denied"),
+        ]:
+            def denied(request):
+                if data is None:
+                    return httpx.Response(403,text="private-details")
+                return httpx.Response(403,json={"error":dict(data,internal="private-details")})
+            with self.subTest(reason=reason), self.assertLogs(level="WARNING") as logs, patch(
+                    "chat.httpx.AsyncClient",side_effect=lambda **kw:client(transport=httpx.MockTransport(denied))):
+                res=self.client.post("/api/chat/stream",json={"question":"Explain diversification"},
+                                     headers={"x-vercel-oidc-token":"test-secret"})
+                self.assertEqual(events(res)[-1]["turn"]["route"],"AI access denied")
+                self.assertEqual(events(res)[-1]["turn"]["gatewayIssue"],reason)
+            self.assertIn("reason="+reason,str(logs.output))
+            self.assertNotIn("private-details",res.text+str(logs.output))
+            self.assertNotIn("test-secret",res.text+str(logs.output))
 
     def test_direct_financial_lookup_without_gateway(self):
         row=dict(year=2025,revenue=120,source="https://example.org",end="2025-06-30")
