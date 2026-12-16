@@ -1,7 +1,7 @@
 import React,{useEffect,useRef,useState} from "react"
 import {createRoot} from "react-dom/client"
-import "@fontsource-variable/inter"
-import "@fontsource/ibm-plex-mono/latin-400.css"
+import "@fontsource-variable/geist"
+import "@fontsource-variable/geist-mono"
 import "./terminal.css"
 import "./desk.css"
 import "./pro.css"
@@ -102,7 +102,7 @@ export function App(){
       <Markets {...{asset,region,selectRegion,group,custom,lists,list,listSet,store,watch,prices,markets,changeAsset,choose,symbol,refresh:chart.reload,alert}}/>
       <MarketChart {...{symbol,period,range:p=>{range(p);pin(null)},stock,failed:chart.error,snapshot,clear:()=>pin(null)}}/>
       <News feed={news} ask={ask} symbol={symbol} name={stock?.name} open={open}/>
-      <Financials symbol={symbol}/>
+      <Financials symbol={symbol} kind={stock?.kind||prices[symbol]?.kind} prices={prices} selected={custom?watch:markets.data?.selected} choose={choose}/>
       <Workspace key={symbol} {...{symbol,tab,select,notes,saved:saved[symbol]||[],save,open}}/>
       <Conversation {...{hidden,symbol,period,draft,write,status:status.error?null:status.data,highlight,story,attach,stock,chartLoading:chart.loading&&!snapshot,saveInsight,collapse:()=>collapse(true)}}/>
     </main>
