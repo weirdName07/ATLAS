@@ -2,7 +2,7 @@
 
 Vercel hosts the terminal and retrieves source data. Groq runs hosted inference. Visitors can open the site and start chatting on a phone or computer without an account, installation or API key. See [Vercel setup](#vercel-and-automatic-updates) for the project owner.
 
-For the optional single-user local version, open [ATLAS](http://127.0.0.1:8765/) after launching `./start.cmd`. Keep the server on loopback. It has no login or multi-user isolation.
+For the optional single-user local version, open [ATLAS](https://atlas-teal-one.vercel.app/). It has no login or multi-user isolation.
 
 ## Local setup on Windows
 
