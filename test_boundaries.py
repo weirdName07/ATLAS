@@ -30,6 +30,15 @@ class Limits(unittest.TestCase):
             with self.assertRaises(ValueError):
                 validate_source(url,True)
 
+    def test_vercel_function_bundle(self):
+        config = json.loads(Path("vercel.json").read_text())
+        pattern = config["functions"]["api/public.py"]["includeFiles"]
+        self.assertLessEqual(len(pattern), 256)
+        files = {p.name for part in pattern.strip("{}").split(",") for p in Path(".").glob(part)}
+        self.assertTrue({"seed.json","feeds.py","sec_feeds.py","statements.py",
+                         "global_statements.py"} <= files)
+        self.assertFalse(any(name.startswith("test_") for name in files))
+
     def test_headers_and_private_data(self):
         secure = self.client.get("/api/status")
         self.assertEqual(secure.status_code, 200)

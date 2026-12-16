@@ -7,7 +7,7 @@
   "functions": {
     "api/public.py": {
       "maxDuration": 60,
-      "includeFiles": "{seed.json,articles.py,catalog.py,feeds.py,sources.py,sec_feeds.py,global_statements.py,feed_cache.py,guardrails.py,suggestions.py,conversation_store.py,chart_context.py,inference.py,finance.py,statements.py,ticks.py,chat.py,gateway.py,research_core.py,revenue.py}",
+      "includeFiles": "{seed.json,articles.py,catalog.py,*feeds.py,sources.py,*statements.py,feed_cache.py,guardrails.py,suggestions.py,conversation_store.py,chart_context.py,inference.py,finance.py,ticks.py,chat.py,gateway.py,research_core.py,revenue.py}",
       "excludeFiles": "{data/**,node_modules/**,dist/**,.venv/**,test_*.py,app.py,research.py,retrieval.py}"
     }
   },
